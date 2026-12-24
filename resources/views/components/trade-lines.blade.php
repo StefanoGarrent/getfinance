@@ -38,6 +38,6 @@
     <tbody>
     @foreach ($rows as $row)<tr>@foreach ($row as $i => $cell)<td class="{{ $i ? $num : '' }} {{ $hide($i) }}">@if ($i === 0){{ $cell[0] }}@if ($cell[1])<span class="block text-xs text-muted" style="display: block; font-size: .85em">{{ $cell[1] }}</span>@endif @if ($compact)<span class="block text-xs text-muted sm:hidden">{{ $cell[2] }}</span>@endif @else{{ $cell }}@endif</td>@endforeach</tr>@endforeach
     @foreach ($total as $label => $amount)<tr @class(['total font-semibold' => $loop->last || $label === 'Total'])>@if ($span > 1)<td colspan="{{ $span - 1 }}" class="{{ $compact ? 'max-sm:hidden' : '' }}"></td>@endif<td class="{{ $num }}">{{ $label }}</td><td class="{{ $num }}">{{ angka($amount) }}</td></tr>@endforeach
-    @if ($margin !== null)<tr>@if ($span > 1)<td colspan="{{ $span - 1 }}" class="{{ $compact ? 'max-sm:hidden' : '' }}"></td>@endif<td class="num text-muted">HPP {{ angka($margin) }}, laba kotor</td><td class="num">{{ angka($d->total - $margin) }}</td></tr>@endif
+    @foreach ($margin === null ? [] : ['HPP' => $margin, 'Laba kotor' => $d->total - $margin] as $label => $amount)<tr class="text-muted">@if ($span > 1)<td colspan="{{ $span - 1 }}" class="max-sm:hidden"></td>@endif<td class="num">{{ $label }}</td><td class="num">{{ angka($amount) }}</td></tr>@endforeach
     </tbody>
 </table>
