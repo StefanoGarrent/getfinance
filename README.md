@@ -1,6 +1,6 @@
 # Get Finance
 
-Pembukuan perusahaan: akun, saldo awal, jurnal, kas dan bank, tutup periode, laporan keuangan, barang, gudang, stok dengan HPP rata-rata, penjualan, pembelian, piutang, utang, dan PPN yang bisa diatur. Data awal bisa diimpor dari Excel.
+Pembukuan perusahaan: akun, saldo awal, jurnal, kas dan bank, tutup periode, laporan keuangan, barang, gudang, stok dengan HPP rata-rata, penjualan, pembelian, piutang, utang, PPN dan PPh yang bisa diatur, rekonsiliasi bank, aset tetap, dan anggaran. Data awal bisa diimpor dari Excel.
 
 Dibuat dengan Laravel 13, PHP 8.4 atau lebih baru, MariaDB 10.11 atau MySQL 8, Blade, Tailwind CSS, dan Alpine.js.
 
@@ -32,6 +32,8 @@ Data contoh: `php artisan db:seed --class=DemoSeeder` (ditolak di server).
 - Hanya `App\Services\Persediaan` yang menggerakkan stok. Jumlah dihitung sebagai bilangan bulat per sepuluh ribu, tidak pernah float.
 - Jual dan beli berbagi tabel (`kind`) dan aturan yang bercermin (`App\Support\Sisi`). Semua sisa dihitung `App\Services\Sisa` dari dokumen yang berlaku, tidak disimpan.
 - PPN dinyalakan dan diatur di halaman Pajak (`App\Support\Ppn`, `App\Models\Tax`), dihitung di `App\Support\Nilai`. Kolom `net` selalu nilai sebelum pajak.
+- Rekonsiliasi bank (`App\Services\Rekonsiliasi`) hanya menandai baris jurnal, tidak mengubahnya. Berkas bank dibaca `App\Services\MutasiBank` menurut judul kolomnya.
+- Penyusutan (`App\Services\AsetTetap`) dihitung dari akumulasi yang seharusnya dikurangi yang sudah dicatat, jadi bulan yang terlewat ikut terkejar.
 - Dokumen berstatus draf, berlaku, atau batal. `App\Services\ProsesDokumen` memberlakukan, membatalkan, dan menyalin.
 - Memberlakukan, membatalkan, dan menutup periode berjalan bergantian dengan mengunci baris `settings.key = buku`.
 - Laba ditahan dihitung saat laporan dibuka, tanpa jurnal penutup. Tahun buku Januari sampai Desember.
@@ -44,7 +46,7 @@ Jenis dokumen baru: buat model dengan trait `Dokumen`, tambahkan ke enum `App\Mo
 | Perintah | Kegunaan |
 |---|---|
 | `php artisan test` | Semua tes, hanya di database `getfinance_test` |
-| `php artisan app:periksa` | Memeriksa apakah semua angka saling cocok |
+| `php artisan app:periksa` | Memeriksa apakah semua angka saling cocok. Penyusutan otomatis, jika dinyalakan, dicatat lebih dulu |
 | `php artisan app:backup` | Backup database dan lampiran |
 | `vendor/bin/pint` | Merapikan kode |
 
