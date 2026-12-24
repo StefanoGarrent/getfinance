@@ -3,21 +3,23 @@
 namespace App\Http\Controllers;
 
 use App\Models\Contact;
-use App\Services\Csv;
+use App\Services\DataInduk;
 use App\Services\Sisa;
+use App\Services\Unduhan;
 use App\Support\Sisi;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /** Pelanggan dan pemasok memakai halaman yang sama, dengan hak akses berbeda. */
 class KontakController extends Controller
 {
+    public function __construct(private DataInduk $induk) {}
+
     public function index(Request $request, string $jenis): View
     {
         $sisi = $this->sisi($jenis, 'lihat');
@@ -26,13 +28,13 @@ class KontakController extends Controller
         return view('kontak.index', ['side' => $sisi, 'slug' => $jenis, 'contacts' => $kontak, 'due' => $this->tagihan($sisi, $kontak->pluck('id')->all())]);
     }
 
-    public function csv(Request $request, string $jenis, Csv $csv): StreamedResponse
+    public function csv(Request $request, string $jenis, Unduhan $unduh): StreamedResponse
     {
         $sisi = $this->sisi($jenis, 'lihat');
         $kontak = $this->daftar($request, $sisi)->get();
         $sisa = $this->tagihan($sisi, $kontak->pluck('id')->all());
 
-        return $csv->download($jenis, ['Kode', 'Nama', 'Nama orang', 'Telepon', 'Email', 'Alamat', 'NPWP', 'Tempo (hari)', 'Sisa tagihan', 'Status'],
+        return $unduh->download($jenis, ['Kode', 'Nama', 'Nama orang', 'Telepon', 'Email', 'Alamat', 'NPWP', 'Tempo (hari)', 'Sisa tagihan', 'Status'],
             $kontak->map(fn ($k) => [$k->code, $k->name, $k->person, $k->phone, $k->email, $k->address, $k->npwp, $k->terms, $sisa[$k->id] ?? 0, $k->is_active ? 'Aktif' : 'Nonaktif']));
     }
 
@@ -56,7 +58,7 @@ class KontakController extends Controller
     public function store(Request $request, string $jenis): RedirectResponse
     {
         $sisi = $this->sisi($jenis, 'kelola');
-        $kontak = Contact::create($this->validated($request, $sisi) + ['is_active' => true]);
+        $kontak = $this->induk->kontak($sisi, ['is_active' => true] + $request->all(), null, $this->keduanya($request, $sisi));
 
         return redirect()->route('kontak.show', [$jenis, $kontak->id])->with('success', "{$sisi->kontak()} ditambahkan.");
     }
@@ -72,7 +74,7 @@ class KontakController extends Controller
     {
         $sisi = $this->sisi($jenis, 'kelola');
         $kontak = Contact::side($sisi)->findOrFail($id);
-        $kontak->update($this->validated($request, $sisi, $kontak) + ['is_active' => $request->boolean('is_active')]);
+        $this->induk->kontak($sisi, ['is_active' => $request->boolean('is_active')] + $request->all(), $kontak, $this->keduanya($request, $sisi));
 
         return redirect()->route('kontak.show', [$jenis, $id])->with('success', "{$sisi->kontak()} diperbarui.");
     }
@@ -112,21 +114,9 @@ class KontakController extends Controller
         return Sisa::tagihan($sisi)->whereIn('i.contact_id', $id)->get()->groupBy('contact_id')->map(fn ($f) => (int) $f->sum('sisa'));
     }
 
-    private function validated(Request $request, Sisi $sisi, ?Contact $kontak = null): array
+    /** Menjadikan kontak pelanggan sekaligus pemasok perlu hak di kedua sisi; tanpa hak itu, tidak diubah. */
+    private function keduanya(Request $request, Sisi $sisi): ?bool
     {
-        $data = $request->validate([
-            'code' => ['required', 'string', 'max:30', 'regex:/^\S+$/u', Rule::unique('contacts')->ignore($kontak)],
-            'name' => 'required|string|max:200', 'person' => 'nullable|string|max:150', 'phone' => 'nullable|string|max:50', 'email' => 'nullable|email|max:200',
-            'address' => 'nullable|string|max:500', 'npwp' => 'nullable|string|max:50', 'terms' => 'required|integer|min:0|max:365',
-        ], ['code.regex' => 'Kode tidak boleh berisi spasi.']);
-        $data[$sisi->kolomKontak()] = true;
-
-        // Menjadikan kontak pelanggan sekaligus pemasok perlu hak di kedua sisi.
-        $lain = $sisi->jual() ? Sisi::Beli : Sisi::Jual;
-        if ($request->user()->can($lain->jual() ? 'kelola-pesanan-jual' : 'kelola-pesanan-beli')) {
-            $data[$lain->kolomKontak()] = $request->boolean('both') || ($kontak?->isUsed($lain) ?? false);
-        }
-
-        return $data;
+        return $request->user()->can($sisi->jual() ? 'kelola-pesanan-beli' : 'kelola-pesanan-jual') ? $request->boolean('both') : null;
     }
 }

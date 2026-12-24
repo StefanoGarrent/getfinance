@@ -28,10 +28,10 @@
         $menu = $first + ['Persediaan' => $stock] + $menu;
         $menu['Laporan'] = ['Laporan' => $page('laporan.index', 'laporan*')];
     }
-    if ($user->can('kelola-pengguna')) {
-        $menu['Pengaturan'] = ['Perusahaan' => $page('perusahaan', 'perusahaan'), 'Pengguna' => $page('users.index', 'users.*'), 'Log aktivitas' => $page('log', 'log')];
-    }
-    $icons = ['Dashboard' => 'dashboard', 'Kas masuk dan keluar' => 'cash', 'Transfer antar rekening' => 'transfer', 'Jurnal umum' => 'journal', 'Daftar akun' => 'accounts', 'Saldo awal' => 'opening', 'Tutup periode' => 'lock', 'Laporan' => 'report', 'Penawaran' => 'journal', 'Pesanan penjualan' => 'count', 'Pengiriman barang' => 'truck', 'Faktur penjualan' => 'invoice', 'Penerimaan pembayaran' => 'cash', 'Retur penjualan' => 'back', 'Pelanggan' => 'users', 'Pesanan pembelian' => 'count', 'Penerimaan barang' => 'box', 'Faktur pembelian' => 'invoice', 'Pembayaran ke pemasok' => 'cash', 'Retur pembelian' => 'back', 'Pemasok' => 'users', 'Barang' => 'box', 'Gudang' => 'warehouse', 'Kategori barang' => 'tag', 'Pindah gudang' => 'truck', 'Penyesuaian stok' => 'adjust', 'Stok opname' => 'count', 'Stok awal' => 'opening', 'Perusahaan' => 'company', 'Pengguna' => 'users', 'Log aktivitas' => 'log'];
+    $settings = $user->can('kelola-pembukuan') ? ['Impor dari Excel' => $page('impor.index', 'impor.*')] : [];
+    $settings += $user->can('kelola-pengguna') ? ['Perusahaan' => $page('perusahaan', 'perusahaan'), 'Pengguna' => $page('users.index', 'users.*'), 'Log aktivitas' => $page('log', 'log')] : [];
+    $menu += $settings ? ['Pengaturan' => $settings] : [];
+    $icons = ['Dashboard' => 'dashboard', 'Kas masuk dan keluar' => 'cash', 'Transfer antar rekening' => 'transfer', 'Jurnal umum' => 'journal', 'Daftar akun' => 'accounts', 'Saldo awal' => 'opening', 'Tutup periode' => 'lock', 'Laporan' => 'report', 'Impor dari Excel' => 'import', 'Penawaran' => 'journal', 'Pesanan penjualan' => 'count', 'Pengiriman barang' => 'truck', 'Faktur penjualan' => 'invoice', 'Penerimaan pembayaran' => 'cash', 'Retur penjualan' => 'back', 'Pelanggan' => 'users', 'Pesanan pembelian' => 'count', 'Penerimaan barang' => 'box', 'Faktur pembelian' => 'invoice', 'Pembayaran ke pemasok' => 'cash', 'Retur pembelian' => 'back', 'Pemasok' => 'users', 'Barang' => 'box', 'Gudang' => 'warehouse', 'Kategori barang' => 'tag', 'Pindah gudang' => 'truck', 'Penyesuaian stok' => 'adjust', 'Stok opname' => 'count', 'Stok awal' => 'opening', 'Perusahaan' => 'company', 'Pengguna' => 'users', 'Log aktivitas' => 'log'];
 @endphp
 <!DOCTYPE html>
 <html lang="id">

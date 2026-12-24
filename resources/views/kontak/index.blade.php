@@ -1,7 +1,7 @@
 @php $manage = auth()->user()->can($side->jual() ? 'kelola-pesanan-jual' : 'kelola-pesanan-beli'); $q = fn (string $key) => is_string(request()->query($key)) ? request()->query($key) : ''; @endphp
 <x-layout :title="$side->kontak()">
     <x-slot:actions>
-        <a href="{{ route('kontak.csv', [$slug] + request()->query()) }}" class="btn">Unduh CSV</a>
+        <x-download route="kontak.csv" :params="[$slug] + request()->query()" />
         @if ($manage)<a href="{{ route('kontak.create', $slug) }}" class="btn btn-primary">Tambah {{ mb_strtolower($side->kontak()) }}</a>@endif
     </x-slot:actions>
     <div class="card overflow-hidden">

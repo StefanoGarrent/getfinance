@@ -6,12 +6,12 @@ use App\Models\Account;
 use App\Models\ActivityLog;
 use App\Models\Jenis;
 use App\Models\Setting;
-use App\Services\Csv;
 use App\Services\FormulirDagang;
 use App\Services\FormulirDokumen;
 use App\Services\Laporan;
 use App\Services\ProsesDokumen;
 use App\Services\Sisa;
+use App\Services\Unduhan;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
@@ -44,11 +44,11 @@ class DokumenController extends Controller
         ]);
     }
 
-    public function csv(Request $request, string $slug, Csv $csv): StreamedResponse
+    public function csv(Request $request, string $slug, Unduhan $unduh): StreamedResponse
     {
         $jenis = $this->jenis($slug, 'lihat');
         if ($jenis->sisi()) {
-            return $this->csvDagang($request, $jenis, $csv);
+            return $this->csvDagang($request, $jenis, $unduh);
         }
         $rekening = match ($jenis) {
             Jenis::Kas => [['Jenis', 'Rekening', 'Pihak'], fn ($d) => [$d->masuk() ? 'Penerimaan' : 'Pembayaran', $d->cashAccount->label(), $d->party]],
@@ -58,16 +58,16 @@ class DokumenController extends Controller
             default => [[], fn () => []],
         };
 
-        return $csv->download($slug, ['Tanggal', 'Nomor', ...$rekening[0], 'Keterangan', 'Status', 'Jumlah'], $this->daftar($request, $jenis)->lazy(500)
+        return $unduh->download($slug, ['Tanggal', 'Nomor', ...$rekening[0], 'Keterangan', 'Status', 'Jumlah'], $this->daftar($request, $jenis)->lazy(500)
             ->map(fn ($d) => [$d->date->format('d/m/Y'), $d->number ?? 'Draf', ...$rekening[1]($d), $d->memo, $d->statusName(), $jenis->berstok() ? $d->ringkas() : $d->nilai()]));
     }
 
-    private function csvDagang(Request $request, Jenis $jenis, Csv $csv): StreamedResponse
+    private function csvDagang(Request $request, Jenis $jenis, Unduhan $unduh): StreamedResponse
     {
         $faktur = $jenis->tahap() === 'faktur';
         $berharga = $jenis->tahap() !== 'kirim';
 
-        return $csv->download($jenis->slug(), ['Tanggal', 'Nomor', $jenis->sisi()->kontak(), 'Keterangan', 'Status', ...($berharga ? ['Jumlah'] : ['Isi']), ...($faktur ? ['Jatuh tempo', 'Sisa'] : [])], (function () use ($request, $jenis, $faktur, $berharga) {
+        return $unduh->download($jenis->slug(), ['Tanggal', 'Nomor', $jenis->sisi()->kontak(), 'Keterangan', 'Status', ...($berharga ? ['Jumlah'] : ['Isi']), ...($faktur ? ['Jatuh tempo', 'Sisa'] : [])], (function () use ($request, $jenis, $faktur, $berharga) {
             foreach ($this->daftar($request, $jenis)->lazy(300)->chunk(300) as $potongan) {
                 $sisa = $faktur ? Sisa::faktur($potongan->pluck('id')->all()) : [];
                 foreach ($potongan as $d) {

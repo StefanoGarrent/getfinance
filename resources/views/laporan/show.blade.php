@@ -5,7 +5,7 @@
 @endphp
 <x-layout :title="$report['judul']" :width="count($report['kolom']) > 3 ? 'max-w-6xl' : 'max-w-3xl'" :back="['Laporan', route('laporan.index')]">
     <x-slot:actions>
-        <a href="{{ route('laporan.csv', [$name] + $query) }}" class="btn">Unduh CSV</a>
+        <x-download route="laporan.csv" :params="[$name] + $query" />
         <a href="{{ route('laporan.cetak', [$name] + $query) }}" target="_blank" class="btn">Cetak</a>
     </x-slot:actions>
     @if (($report['seimbang'] ?? true) === false)<x-notice tone="error" role="alert">Laporan ini tidak seimbang. Hubungi pengelola aplikasi.</x-notice>@endif

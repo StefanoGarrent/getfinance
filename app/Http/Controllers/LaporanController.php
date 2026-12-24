@@ -7,10 +7,11 @@ use App\Models\Contact;
 use App\Models\Item;
 use App\Models\Setting;
 use App\Models\Warehouse;
-use App\Services\Csv;
 use App\Services\Laporan;
 use App\Services\LaporanDagang;
 use App\Services\LaporanStok;
+use App\Services\Unduhan;
+use App\Services\Xlsx;
 use App\Support\Sisi;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -66,11 +67,14 @@ class LaporanController extends Controller
         return view('laporan.cetak', ['report' => $this->hitung($request, $nama)[0], 'company' => Setting::company()]);
     }
 
-    public function csv(Request $request, string $nama, Csv $csv): StreamedResponse
+    public function csv(Request $request, string $nama, Unduhan $unduh): StreamedResponse
     {
         [$isi] = $this->hitung($request, $nama);
+        if ($unduh->excel()) {
+            return app(Xlsx::class)->laporan($nama, $isi, Setting::company()['company_name'] ?: 'Get Finance');
+        }
 
-        return $csv->download($nama, [$isi['judul'], $isi['periode']], (function () use ($isi) {
+        return $unduh->download($nama, [$isi['judul'], $isi['periode']], (function () use ($isi) {
             yield array_map(fn (string $k) => ltrim($k, '#~'), $isi['kolom']);
             foreach ($isi['baris'] as $baris) {
                 yield array_map(fn ($sel, $i) => $sel !== null && ($isi['kolom'][$i][0] ?? '') === '~' ? (float) $sel : $sel, $baris['sel'], array_keys($baris['sel']));

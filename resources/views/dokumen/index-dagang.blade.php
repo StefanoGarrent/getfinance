@@ -7,7 +7,7 @@
 @endphp
 <x-layout :title="$jenis->nama()">
     <x-slot:actions>
-        <a href="{{ route('dokumen.csv', [$slug] + request()->query()) }}" class="btn">Unduh CSV</a>
+        <x-download route="dokumen.csv" :params="[$slug] + request()->query()" />
         @if ($manage && in_array($stage, ['faktur', 'bayar'], true))<a href="{{ route('dokumen.create', [$slug, 'awal' => 1]) }}" class="btn">Saldo awal</a>@endif
         @if ($manage && $direct)<a href="{{ route('dokumen.create', $slug) }}" class="btn btn-primary">Buat baru</a>@endif
     </x-slot:actions>

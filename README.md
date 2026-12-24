@@ -2,7 +2,7 @@
 
 Pembukuan perusahaan: akun, saldo awal, jurnal, kas dan bank, tutup periode, laporan keuangan, barang, gudang, stok dengan HPP rata-rata, penjualan, pembelian, piutang, dan utang. PPN belum ada.
 
-Dibuat dengan Laravel 13, PHP 8.3 atau lebih baru, MariaDB 10.11 atau MySQL 8, Blade, Tailwind CSS, dan Alpine.js.
+Dibuat dengan Laravel 13, PHP 8.4 atau lebih baru, MariaDB 10.11 atau MySQL 8, Blade, Tailwind CSS, dan Alpine.js.
 
 ## Menjalankan di komputer sendiri
 

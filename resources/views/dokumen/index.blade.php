@@ -5,7 +5,7 @@
 @endphp
 <x-layout :title="$jenis->nama()">
     <x-slot:actions>
-        <a href="{{ route('dokumen.csv', [$slug] + request()->query()) }}" class="btn">Unduh CSV</a>
+        <x-download route="dokumen.csv" :params="[$slug] + request()->query()" />
         @if ($manage)
             @if ($kas)
                 <a href="{{ route('dokumen.create', [$slug, 'arah' => 'in']) }}" class="btn">Catat penerimaan</a>

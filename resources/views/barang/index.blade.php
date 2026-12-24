@@ -1,7 +1,7 @@
 @php $hpp = auth()->user()->can('lihat-hpp'); $q = fn (string $key) => is_string(request()->query($key)) ? request()->query($key) : ''; @endphp
 <x-layout title="Barang">
     <x-slot:actions>
-        <a href="{{ route('barang.csv', request()->query()) }}" class="btn">Unduh CSV</a>
+        <x-download route="barang.csv" :params="request()->query()" />
         @can('kelola-barang')<a href="{{ route('barang.create') }}" class="btn btn-primary">Tambah barang</a>@endcan
     </x-slot:actions>
     <div class="card overflow-hidden">
