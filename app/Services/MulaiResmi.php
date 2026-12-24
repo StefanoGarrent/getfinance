@@ -37,7 +37,7 @@ class MulaiResmi
 
             Schema::disableForeignKeyConstraints();
             try {
-                foreach (['attachments', 'journal_lines', 'journals', 'stock_moves', 'stock_levels', 'number_sequences', 'periods'] as $tabel) {
+                foreach (['attachments', 'bank_statement_lines', 'bank_match_lines', 'bank_matches', 'bank_reconciliations', 'journal_lines', 'journals', 'stock_moves', 'stock_levels', 'number_sequences', 'periods'] as $tabel) {
                     DB::table($tabel)->delete();
                 }
                 foreach (Jenis::cases() as $jenis) {

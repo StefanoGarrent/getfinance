@@ -37,7 +37,7 @@ class Pemeriksaan
             }
         }
 
-        return [...$masalah, ...$this->stok(), ...$this->dagang()];
+        return [...$masalah, ...$this->stok(), ...$this->dagang(), ...Rekonsiliasi::periksa()];
     }
 
     /** Sisa tagihan, uang muka, dan barang antara harus sama dengan akunnya. @return array<int, string> */

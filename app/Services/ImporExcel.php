@@ -15,13 +15,9 @@ use DateTimeInterface;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use OpenSpout\Common\Entity\Cell\FormulaCell;
-use OpenSpout\Common\Entity\Row;
-use OpenSpout\Reader\XLSX\Reader;
 use OpenSpout\Writer\XLSX\Writer;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
-use ZipArchive;
 
 /**
  * Impor data awal dari Excel.
@@ -321,40 +317,25 @@ class ImporExcel
     /** @return array<int, array{nomor: int, isi: array<string, ?string>, galat?: string}> */
     private function baca(string $jenis, string $berkas): array
     {
-        $this->periksaBerkas($berkas);
         $kolom = self::JENIS[$jenis][2];
         $baris = [];
         $letak = null;
-        $reader = new Reader;
-        try {
-            $reader->open($berkas);
-            foreach ($reader->getSheetIterator() as $lembar) {
-                foreach ($lembar->getRowIterator() as $nomor => $row) {
-                    $sel = $this->sel($row);
-                    if (array_filter($sel, fn ($v) => $v !== null && $v !== '') === []) {
-                        continue;
-                    }
-                    if ($letak === null) {
-                        $letak = $this->letakKolom($kolom, $sel);
-                        if ($letak === null && $nomor >= 10) {
-                            break;
-                        }
-
-                        continue;
-                    }
-                    if (count($baris) >= self::BARIS_MAKSIMAL) {
-                        $this->tolak('Paling banyak '.number_format(self::BARIS_MAKSIMAL, 0, ',', '.').' baris sekali impor. Bagi menjadi beberapa berkas.');
-                    }
-                    $baris[] = ['nomor' => $nomor] + $this->bacaBaris($kolom, $letak, $sel);
-                }
-                break; // hanya lembar pertama
+        foreach ($this->xlsx->baca($berkas) as $nomor => $sel) {
+            if (array_filter($sel, fn ($v) => $v !== null && $v !== '') === []) {
+                continue;
             }
-        } catch (ValidationException $e) {
-            throw $e;
-        } catch (Throwable) {
-            $this->tolak('Berkas tidak bisa dibaca. Simpan ulang sebagai Excel Workbook (.xlsx), lalu coba lagi.');
-        } finally {
-            $reader->close();
+            if ($letak === null) {
+                $letak = $this->letakKolom($kolom, $sel);
+                if ($letak === null && $nomor >= 10) {
+                    break;
+                }
+
+                continue;
+            }
+            if (count($baris) >= self::BARIS_MAKSIMAL) {
+                $this->tolak('Paling banyak '.number_format(self::BARIS_MAKSIMAL, 0, ',', '.').' baris sekali impor. Bagi menjadi beberapa berkas.');
+            }
+            $baris[] = ['nomor' => $nomor] + $this->bacaBaris($kolom, $letak, $sel);
         }
         if ($letak === null) {
             $this->tolak('Judul kolom tidak ditemukan. Pakai berkas contoh, dan jangan ubah baris judulnya.');
@@ -364,28 +345,6 @@ class ImporExcel
         }
 
         return $baris;
-    }
-
-    /** Tolak berkas yang isinya membengkak jauh dari ukurannya. */
-    private function periksaBerkas(string $berkas): void
-    {
-        $zip = new ZipArchive;
-        if ($zip->open($berkas, ZipArchive::RDONLY) !== true) {
-            $this->tolak('Berkas ini bukan Excel (.xlsx). Jika berkasnya .xls, simpan ulang sebagai .xlsx.');
-        }
-        $besar = 0;
-        for ($i = 0; $i < $zip->numFiles; $i++) {
-            $besar += $zip->statIndex($i)['size'];
-        }
-        $zip->close();
-        if ($besar > 60 * 1024 * 1024) {
-            $this->tolak('Isi berkas terlalu besar. Hapus gambar dan lembar lain, lalu coba lagi.');
-        }
-    }
-
-    private function sel(Row $row): array
-    {
-        return array_map(fn ($c) => $c instanceof FormulaCell ? $c->getComputedValue() : $c->getValue(), $row->cells);
     }
 
     /** @return array<string, int>|null kunci kolom => urutan sel */

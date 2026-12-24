@@ -3,15 +3,20 @@
 namespace App\Services;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Validation\ValidationException;
 use OpenSpout\Common\Entity\Cell\DateTimeCell;
 use OpenSpout\Common\Entity\Cell\EmptyCell;
+use OpenSpout\Common\Entity\Cell\FormulaCell;
 use OpenSpout\Common\Entity\Cell\NumericCell;
 use OpenSpout\Common\Entity\Cell\StringCell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Common\Entity\Style\Style;
+use OpenSpout\Reader\XLSX\Reader;
 use OpenSpout\Writer\XLSX\Entity\SheetView;
 use OpenSpout\Writer\XLSX\Writer;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
+use ZipArchive;
 
 /** Berkas Excel. Teks selalu ditulis sebagai teks, sehingga isian yang diawali "=" tidak pernah menjadi rumus. */
 class Xlsx
@@ -67,6 +72,43 @@ class Xlsx
                 $w->addRow($this->baris($sel, $b['jenis'] === 'baris' ? null : $tebal));
             }
         });
+    }
+
+    /** Isi lembar pertama. @return iterable<int, array<int, mixed>> nomor baris => sel */
+    public function baca(string $berkas): iterable
+    {
+        $this->periksa($berkas);
+        $reader = new Reader;
+        try {
+            $reader->open($berkas);
+            foreach ($reader->getSheetIterator() as $lembar) {
+                foreach ($lembar->getRowIterator() as $nomor => $row) {
+                    yield $nomor => array_map(fn ($c) => $c instanceof FormulaCell ? $c->getComputedValue() : $c->getValue(), $row->cells);
+                }
+                break;
+            }
+        } catch (Throwable) {
+            throw ValidationException::withMessages(['berkas' => 'Berkas tidak bisa dibaca. Simpan ulang sebagai Excel Workbook (.xlsx), lalu coba lagi.']);
+        } finally {
+            $reader->close();
+        }
+    }
+
+    /** Tolak berkas yang bukan Excel atau yang isinya membengkak jauh dari ukurannya. */
+    private function periksa(string $berkas): void
+    {
+        $zip = new ZipArchive;
+        if ($zip->open($berkas, ZipArchive::RDONLY) !== true) {
+            throw ValidationException::withMessages(['berkas' => 'Berkas ini bukan Excel (.xlsx). Jika berkasnya .xls, simpan ulang sebagai .xlsx.']);
+        }
+        $besar = 0;
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $besar += $zip->statIndex($i)['size'];
+        }
+        $zip->close();
+        if ($besar > 60 * 1024 * 1024) {
+            throw ValidationException::withMessages(['berkas' => 'Isi berkas terlalu besar. Hapus gambar dan lembar lain, lalu coba lagi.']);
+        }
     }
 
     /** @param  callable(Writer): void  $isi */

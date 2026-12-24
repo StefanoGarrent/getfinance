@@ -17,11 +17,14 @@ use App\Http\Controllers\PajakController;
 use App\Http\Controllers\PeriodeController;
 use App\Http\Controllers\PerusahaanController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\RekonsiliasiController;
 use App\Http\Controllers\UserController;
 use App\Models\Jenis;
 use Illuminate\Support\Facades\Route;
 
 Route::pattern('id', '[0-9]{1,18}');
+Route::pattern('mutasi', '[0-9]{1,18}');
+Route::pattern('kelompok', '[0-9]{1,18}');
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'show'])->name('login');
@@ -53,6 +56,10 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::middleware('can:lihat-pembukuan')->group(function () {
         Route::get('/akun', [AkunController::class, 'index'])->name('akun.index');
         Route::get('/periode', [PeriodeController::class, 'index'])->name('periode');
+        Route::get('/rekonsiliasi', [RekonsiliasiController::class, 'index'])->name('rekonsiliasi.index');
+        Route::get('/rekonsiliasi/contoh', [RekonsiliasiController::class, 'template'])->name('rekonsiliasi.template');
+        Route::get('/rekonsiliasi/{id}', [RekonsiliasiController::class, 'show'])->name('rekonsiliasi.show');
+        Route::get('/rekonsiliasi/{id}/cetak', [RekonsiliasiController::class, 'print'])->name('rekonsiliasi.print');
     });
     Route::middleware('can:kelola-pembukuan')->group(function () {
         Route::get('/akun/baru', [AkunController::class, 'create'])->name('akun.create');
@@ -61,6 +68,17 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::put('/akun/{id}', [AkunController::class, 'update'])->name('akun.update');
         Route::delete('/akun/{id}', [AkunController::class, 'destroy'])->name('akun.destroy');
         Route::post('/periode', [PeriodeController::class, 'store'])->name('periode.store');
+        Route::post('/rekonsiliasi', [RekonsiliasiController::class, 'store'])->name('rekonsiliasi.store');
+        Route::put('/rekonsiliasi/{id}', [RekonsiliasiController::class, 'update'])->name('rekonsiliasi.update');
+        Route::delete('/rekonsiliasi/{id}', [RekonsiliasiController::class, 'destroy'])->name('rekonsiliasi.destroy');
+        Route::post('/rekonsiliasi/{id}/unggah', [RekonsiliasiController::class, 'import'])->name('rekonsiliasi.import');
+        Route::post('/rekonsiliasi/{id}/otomatis', [RekonsiliasiController::class, 'auto'])->name('rekonsiliasi.auto');
+        Route::post('/rekonsiliasi/{id}/cocokkan', [RekonsiliasiController::class, 'match'])->name('rekonsiliasi.match');
+        Route::post('/rekonsiliasi/{id}/selesai', [RekonsiliasiController::class, 'finish'])->name('rekonsiliasi.finish');
+        Route::post('/rekonsiliasi/{id}/buka', [RekonsiliasiController::class, 'reopen'])->name('rekonsiliasi.reopen');
+        Route::post('/rekonsiliasi/{id}/mutasi/{mutasi}/catat', [RekonsiliasiController::class, 'record'])->name('rekonsiliasi.record');
+        Route::delete('/rekonsiliasi/{id}/mutasi', [RekonsiliasiController::class, 'clear'])->name('rekonsiliasi.clear');
+        Route::delete('/rekonsiliasi/{id}/cocok/{kelompok}', [RekonsiliasiController::class, 'unmatch'])->name('rekonsiliasi.unmatch');
         Route::get('/pajak', [PajakController::class, 'index'])->name('pajak.index');
         Route::put('/pajak', [PajakController::class, 'settings'])->name('pajak.settings');
         Route::get('/pajak/baru', [PajakController::class, 'create'])->name('pajak.create');

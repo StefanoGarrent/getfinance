@@ -82,7 +82,7 @@ class Account extends Model
             }
         }
 
-        foreach (['payments' => 'cash_account_id', 'refunds' => 'cash_account_id', 'invoice_lines' => 'account_id'] as $table => $column) {
+        foreach (['payments' => 'cash_account_id', 'refunds' => 'cash_account_id', 'invoice_lines' => 'account_id', 'bank_reconciliations' => 'account_id'] as $table => $column) {
             if (DB::table($table)->where($column, $this->id)->exists()) {
                 return true;
             }

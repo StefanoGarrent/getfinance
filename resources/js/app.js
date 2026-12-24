@@ -210,6 +210,17 @@ Alpine.data('allocation', ({ amount, rows, spread }) => ({
 }));
 
 
+/** Rekonsiliasi: pilih baris buku dan mutasi bank yang jumlahnya sama. */
+Alpine.data('matcher', (book, bank) => ({
+    book: [],
+    bank: [],
+    sum(side) { return (side === 'book' ? this.book : this.bank).reduce((sum, id) => sum + (side === 'book' ? book : bank)[id], 0); },
+    all(side, on) { this[side] = on ? Object.keys(side === 'book' ? book : bank) : []; },
+    gap() { return this.sum('book') - this.sum('bank'); },
+    ready() { return this.book.length > 0 && (this.bank.length === 0 || this.gap() === 0); },
+    money(value) { return (value < 0 ? '-' : '') + 'Rp ' + (grouped(Math.abs(value)) || 0); },
+}));
+
 /** Kelompok menu yang bisa dilipat. Kelompok halaman yang sedang dibuka selalu tampil. */
 Alpine.data('menuGroup', (name, here) => ({
     show: true,
