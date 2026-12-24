@@ -1,6 +1,6 @@
 # Get Finance
 
-Pembukuan perusahaan: akun, saldo awal, jurnal, kas dan bank, tutup periode, laporan keuangan, barang, gudang, stok dengan HPP rata-rata, penjualan, pembelian, piutang, dan utang. PPN belum ada.
+Pembukuan perusahaan: akun, saldo awal, jurnal, kas dan bank, tutup periode, laporan keuangan, barang, gudang, stok dengan HPP rata-rata, penjualan, pembelian, piutang, utang, dan PPN yang bisa diatur. Data awal bisa diimpor dari Excel.
 
 Dibuat dengan Laravel 13, PHP 8.4 atau lebih baru, MariaDB 10.11 atau MySQL 8, Blade, Tailwind CSS, dan Alpine.js.
 
@@ -31,7 +31,7 @@ Data contoh: `php artisan db:seed --class=DemoSeeder` (ditolak di server).
 - Hanya `App\Services\Pembukuan` yang menulis jurnal. Jurnal tidak pernah diubah atau dihapus.
 - Hanya `App\Services\Persediaan` yang menggerakkan stok. Jumlah dihitung sebagai bilangan bulat per sepuluh ribu, tidak pernah float.
 - Jual dan beli berbagi tabel (`kind`) dan aturan yang bercermin (`App\Support\Sisi`). Semua sisa dihitung `App\Services\Sisa` dari dokumen yang berlaku, tidak disimpan.
-- PPN nanti ditambahkan di `App\Support\Nilai` dan jurnal di `App\Models\Invoice`.
+- PPN dinyalakan dan diatur di halaman Pajak (`App\Support\Ppn`, `App\Models\Tax`), dihitung di `App\Support\Nilai`. Kolom `net` selalu nilai sebelum pajak.
 - Dokumen berstatus draf, berlaku, atau batal. `App\Services\ProsesDokumen` memberlakukan, membatalkan, dan menyalin.
 - Memberlakukan, membatalkan, dan menutup periode berjalan bergantian dengan mengunci baris `settings.key = buku`.
 - Laba ditahan dihitung saat laporan dibuka, tanpa jurnal penutup. Tahun buku Januari sampai Desember.

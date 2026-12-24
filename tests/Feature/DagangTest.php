@@ -109,7 +109,7 @@ class DagangTest extends TestCase
         $this->assertSame(['10%', '2.5%', '5000', null, null, null], array_map(Nilai::bacaDiskon(...), ['10 %', '2,5%', '5.000', '120%', 'abc', '-5']));
         [$baris, $total] = Nilai::hitung([['qty' => '3', 'price' => '333.3333', 'discount' => null], ['qty' => '1', 'price' => '1000', 'discount' => '10%'], ['qty' => '1', 'price' => '101', 'discount' => '1']], '100');
         $this->assertSame([1000, 900, 100], array_column($baris, 'amount'));
-        $this->assertSame(['subtotal' => 2000, 'discount_amount' => 100, 'total' => 1900], $total);
+        $this->assertSame(['subtotal' => 2000, 'discount_amount' => 100, 'tax_total' => 0, 'total' => 1900], $total);
         $this->assertSame(1900, array_sum(array_column($baris, 'net')));
         $this->assertSame(0, Nilai::hitung([['qty' => '1', 'price' => '50', 'discount' => '900']], '10%')[1]['total']);
     }

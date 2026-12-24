@@ -151,12 +151,13 @@ Alpine.data('tradeLines', (config) => {
         extra: (row, plain) => ({
             order_line_id: row.order_line_id ?? '', shipment_line_id: row.shipment_line_id ?? '', account_id: String(row.account_id ?? ''),
             kind: row.account_id ? 'account' : 'item', locked: !!row.locked, goods: !!row.goods, label: row.label ?? '', max: plain(row.max),
-            source_line: row.invoice_line_id || row.shipment_line_id || '', description: row.description ?? '', describe: !!row.description, price: plain(row.price), discount: row.discount ? showDiscount(row.discount) : '',
+            source_line: row.invoice_line_id || row.shipment_line_id || '', tax_id: String(row.tax_id ?? (row.locked || row.saved ? '' : config.tax ?? '')), description: row.description ?? '', describe: !!row.description, price: plain(row.price), discount: row.discount ? showDiscount(row.discount) : '',
         }),
     });
     return {
         ...base,
         discount: config.discount ? showDiscount(config.discount) : '',
+        inclusive: !!config.inclusive,
         suggest(row) {
             const item = this.byId[row.item_id];
             const price = Number(item?.price || 0) * (item?.factors?.[row.unit] ?? 1);
@@ -170,6 +171,16 @@ Alpine.data('tradeLines', (config) => {
         },
         subtotal() { return this.rows.reduce((sum, row) => sum + this.amount(row), 0); },
         cut() { return discountOf(this.discount, this.subtotal()); },
+        /** Pajak per tarif, dihitung sama seperti di server. */
+        taxes() {
+            const subtotal = this.subtotal();
+            const share = subtotal ? (subtotal - this.cut()) / subtotal : 0;
+            return (config.taxes ?? []).map((tax) => {
+                const base = this.rows.filter((row) => row.tax_id === String(tax.id)).reduce((sum, row) => sum + this.amount(row), 0) * share;
+                return { id: tax.id, name: tax.name, amount: Math.round(this.inclusive ? base * tax.factor / (1 + tax.factor) : base * tax.factor) };
+            }).filter((tax) => tax.amount);
+        },
+        grandTotal() { return this.subtotal() - this.cut() + (this.inclusive ? 0 : this.taxes().reduce((sum, tax) => sum + tax.amount, 0)); },
         needsWarehouse() { return this.rows.some((row) => !row.shipment_line_id && row.kind === 'item' && (row.locked ? row.goods : this.byId[row.item_id]?.goods)); },
     };
 });

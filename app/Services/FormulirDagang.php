@@ -14,10 +14,12 @@ use App\Models\SalesQuote;
 use App\Models\Setting;
 use App\Models\Shipment;
 use App\Models\ShipmentLine;
+use App\Models\Tax;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Support\Kuantitas;
 use App\Support\Nilai;
+use App\Support\Ppn;
 use App\Support\Sisi;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -41,6 +43,9 @@ class FormulirDagang
     public function awal(Jenis $jenis, Request $request): array
     {
         $dokumen = new ($jenis->model())(['date' => today()->toDateString(), 'status' => 'draft']);
+        if (in_array($jenis->tahap(), ['pesanan', 'faktur'], true)) {
+            $dokumen->price_includes_tax = Ppn::pengaturan()['termasuk'];
+        }
         $ambil = function (string $kunci, string $tahap) use ($request, $jenis): ?Model {
             $id = $request->query($kunci);
             if (! is_string($id) || ! ctype_digit($id)) {
@@ -86,9 +91,9 @@ class FormulirDagang
 
     private function dariPenawaran(Model $dokumen, Order $asal): array
     {
-        $dokumen->forceFill(['quote_id' => $asal->id, 'contact_id' => $asal->contact_id, 'discount' => $asal->discount, 'memo' => $asal->memo]);
+        $dokumen->forceFill(['quote_id' => $asal->id, 'contact_id' => $asal->contact_id, 'discount' => $asal->discount, 'memo' => $asal->memo, 'price_includes_tax' => $asal->price_includes_tax]);
 
-        return $asal->lines->map(fn ($l) => $l->only('item_id', 'description', 'unit', 'qty', 'price', 'discount'))->all();
+        return $asal->lines->map(fn ($l) => $l->only('item_id', 'description', 'unit', 'qty', 'price', 'discount', 'tax_id'))->all();
     }
 
     private function kirimPesanan(Model $dokumen, Order $asal): array
@@ -103,13 +108,13 @@ class FormulirDagang
     /** Yang sudah dikirim difakturkan dari pengirimannya. Barang yang belum pernah dikirim langsung dari pesanan. */
     private function fakturPesanan(Model $dokumen, Order $asal): array
     {
-        $dokumen->forceFill(['order_id' => $asal->id, 'contact_id' => $asal->contact_id]);
+        $dokumen->forceFill(['order_id' => $asal->id, 'contact_id' => $asal->contact_id, 'price_includes_tax' => $asal->price_includes_tax]);
         $kelas = Jenis::dari($asal::sisi(), 'kirim')->model();
         $kiriman = $kelas::posted()->where('order_id', $asal->id)->with('lines')->get();
         $baris = $kiriman->flatMap(fn ($k) => $this->barisKiriman($k));
         $sisa = $asal->sisaBaris();
         $langsung = $asal->lines->load('item')->filter(fn ($l) => $sisa[$l->id] > 0 && ($kiriman->isEmpty() || ! $l->item->isGoods()))
-            ->map(fn ($l) => ['order_line_id' => $l->id, 'qty' => Kuantitas::desimal($sisa[$l->id]), 'price' => $l->price, 'discount' => $l->discount, 'description' => $l->description]);
+            ->map(fn ($l) => ['order_line_id' => $l->id, 'qty' => Kuantitas::desimal($sisa[$l->id]), 'price' => $l->price, 'discount' => $l->discount, 'description' => $l->description, 'tax_id' => $l->tax_id]);
         $semua = $baris->concat($langsung)->values()->all();
         $dokumen->discount = $this->sisaDiskon($asal, $semua);
 
@@ -121,6 +126,7 @@ class FormulirDagang
         $dokumen->forceFill(['order_id' => $asal->order_id, 'contact_id' => $asal->contact_id]);
         $baris = $this->barisKiriman($asal)->all();
         if ($asal->order_id) {
+            $dokumen->price_includes_tax = $asal->order->price_includes_tax;
             $dokumen->discount = $this->sisaDiskon($asal->order, $baris);
         }
 
@@ -135,6 +141,7 @@ class FormulirDagang
             'shipment_line_id' => $l->id, 'qty' => Kuantitas::desimal($sisa[$l->id][0]), 'description' => $l->description,
             'price' => $l->orderLine?->price ?? $l->price ?? ($kiriman::sisi()->jual() ? bcmul($l->item->sell_price, $l->factor, 4) : null),
             'discount' => $l->orderLine?->discount,
+            'tax_id' => $l->orderLine ? $l->orderLine->tax_id : Ppn::pengaturan()['bawaan'],
         ])->values();
     }
 
@@ -192,7 +199,10 @@ class FormulirDagang
     {
         $sisi = $jenis->sisi();
         $kontak = Contact::side($sisi)->where(fn ($q) => $q->where('is_active', true)->orWhere('id', $dokumen->contact_id))->orderBy('name')->get();
-        $dasar = ['side' => $sisi, 'contacts' => $kontak, 'contact' => $dokumen->contact_id ? Contact::find($dokumen->contact_id) : null, 'startDate' => Setting::startDate()];
+        $dasar = ['side' => $sisi, 'contacts' => $kontak, 'contact' => $dokumen->contact_id ? Contact::find($dokumen->contact_id) : null, 'startDate' => Setting::startDate(),
+            // Tarif nonaktif tetap ditampilkan jika dokumen asalnya memakainya, supaya pajaknya tidak hilang diam-diam.
+            'taxes' => Ppn::aktif() ? Tax::where('is_active', true)->orWhereIn('id', array_filter(array_column(array_filter($baris, 'is_array'), 'tax_id'), 'is_numeric'))->orderBy('id')->get() : collect(),
+            'tax' => Ppn::pengaturan()];
         $kas = fn () => Account::cash()->where('is_active', true)->get();
 
         return $dasar + match ($jenis->tahap()) {
@@ -242,6 +252,7 @@ class FormulirDagang
                 isset($faktur[$b['invoice_line_id'] ?? 0]) => [$faktur[$b['invoice_line_id']], $sisaFaktur[$b['invoice_line_id']][0]],
                 default => [null, null],
             };
+            $b['saved'] ??= array_key_exists('tax_id', $b) ? '1' : ''; // tarif bawaan hanya untuk baris baru
             $b = array_map(fn ($v) => is_scalar($v) ? (string) $v : '', $b);
 
             return $asal === null ? $b : ['item_id' => $asal->item_id, 'unit' => $asal->unit, 'locked' => true, 'max' => Kuantitas::desimal(max(0, $sisa)),
@@ -328,6 +339,7 @@ class FormulirDagang
             'lines.*.order_line_id' => 'nullable|integer|distinct', 'lines.*.shipment_line_id' => 'nullable|integer|distinct',
             'lines.*.item_id' => 'nullable|integer', 'lines.*.account_id' => 'nullable|integer', 'lines.*.description' => 'nullable|string|max:300', 'lines.*.unit' => 'nullable|string|max:20',
             'lines.*.qty' => ['required', ...array_slice(self::JUMLAH, 1)], 'lines.*.price' => self::HARGA, 'lines.*.discount' => 'nullable|string|max:20', 'discount' => 'nullable|string|max:20',
+            'lines.*.tax_id' => ['nullable', 'integer', Rule::exists('taxes', 'id')], 'price_includes_tax' => 'nullable|boolean',
         ] + $this->kontak($jenis->sisi()) + match ($tahap) {
             'pesanan' => ['due_date' => 'nullable|date_format:Y-m-d', 'quote_id' => 'nullable|integer'],
             'kirim' => ['order_id' => 'nullable|integer', 'reference' => 'nullable|string|max:100'] + $this->gudang(true),
@@ -345,8 +357,9 @@ class FormulirDagang
             return [$kepala, $baris];
         }
         $diskon = $this->diskon($data['discount'] ?? null, 'discount');
-        [$baris, $jumlah] = Nilai::hitung($baris, $diskon);
-        if ($jumlah['subtotal'] > config('akses.uang_maksimal')) {
+        $termasuk = Ppn::aktif() && $request->boolean('price_includes_tax');
+        [$baris, $jumlah] = Nilai::hitung($baris, $diskon, $termasuk, Tax::whereIn('id', array_filter(array_column($baris, 'tax_id')))->get());
+        if ($jumlah['total'] > config('akses.uang_maksimal')) {
             throw ValidationException::withMessages(['lines' => 'Totalnya terlalu besar. Periksa kembali angkanya.']);
         }
         if ($tahap === 'faktur') {
@@ -354,7 +367,7 @@ class FormulirDagang
             $kepala['due_date'] ??= CarbonImmutable::parse($data['date'])->addDays(Contact::findOrFail($data['contact_id'])->terms)->toDateString();
         }
 
-        return [$kepala + $jumlah + ['discount' => $diskon], $baris];
+        return [$kepala + $jumlah + ['discount' => $diskon, 'price_includes_tax' => $termasuk], $baris];
     }
 
     /** Asal di kepala dokumen harus ada, berlaku, dan milik kontak yang sama. */
@@ -381,6 +394,7 @@ class FormulirDagang
         $kiriman = ShipmentLine::with('item')->whereIn('id', array_filter(array_column($lines, 'shipment_line_id')))
             ->whereIn('shipment_id', Jenis::dari($sisi, 'kirim')->model()::posted()->where('contact_id', $kepala['contact_id'])->select('id'))->get()->keyBy('id');
 
+        $ppn = Ppn::aktif();
         $hasil = [];
         foreach ($lines as $i => $l) {
             $asal = null;
@@ -427,6 +441,7 @@ class FormulirDagang
             if ($berharga) {
                 $isi['price'] = $l['price'] ?? $gagal($i, 'price', 'Isi harganya.');
                 $isi['discount'] = $this->diskon($l['discount'] ?? null, "lines.$i.discount");
+                $isi['tax_id'] = $ppn ? ($l['tax_id'] ?? null) : null;
             }
             if (isset($isi['price']) && bccomp(Kuantitas::harga($l['qty'], $isi['price']), (string) config('akses.uang_maksimal')) > 0) {
                 $gagal($i, 'price', 'Nilainya terlalu besar. Periksa kembali harganya.');
@@ -454,7 +469,7 @@ class FormulirDagang
         $nilai = (int) $data['amount'];
 
         return [['contact_id' => $data['contact_id'], 'date' => $this->sebelumMulai(), 'due_date' => $data['due_date'], 'reference' => $data['reference'], 'memo' => $data['memo'] ?? 'Saldo awal', 'is_opening' => true,
-            'order_id' => null, 'warehouse_id' => null, 'discount' => null, 'subtotal' => $nilai, 'discount_amount' => 0, 'total' => $nilai],
+            'order_id' => null, 'warehouse_id' => null, 'discount' => null, 'subtotal' => $nilai, 'discount_amount' => 0, 'tax_total' => 0, 'price_includes_tax' => false, 'total' => $nilai],
             [['account_id' => Account::system('opening_equity')->id, 'description' => 'Saldo awal faktur '.$data['reference'], 'qty' => '1', 'base_qty' => '1', 'price' => (string) $nilai, 'amount' => $nilai, 'net' => $nilai]]];
     }
 
@@ -490,7 +505,7 @@ class FormulirDagang
         $lines = $request->input('lines');
         $request->merge(['lines' => is_array($lines) && ! $awal ? array_values(array_filter($lines, fn ($l) => is_array($l) && ((int) ($l['amount'] ?? 0) > 0 || (int) ($l['discount'] ?? 0) > 0))) : []]);
         $data = $request->validate($this->kontak($jenis->sisi()) + ['memo' => 'nullable|string|max:500', 'reference' => 'nullable|string|max:100', 'amount' => "required|{$uang}0",
-            'discount_account_id' => 'nullable|integer', 'lines' => 'array|max:500', 'lines.*.invoice_id' => 'required|integer|distinct', 'lines.*.amount' => "nullable|{$uang}0", 'lines.*.discount' => "nullable|{$uang}0"]
+            'discount_account_id' => 'nullable|integer', 'deposit_tax_id' => ['nullable', 'integer', Rule::exists('taxes', 'id')->where('is_active', true)], 'lines' => 'array|max:500', 'lines.*.invoice_id' => 'required|integer|distinct', 'lines.*.amount' => "nullable|{$uang}0", 'lines.*.discount' => "nullable|{$uang}0"]
             + ($awal ? [] : ['date' => $this->tanggal(), 'cash_account_id' => 'required|integer']));
 
         $baris = array_map(fn ($l) => ['invoice_id' => (int) $l['invoice_id'], 'amount' => (int) ($l['amount'] ?? 0), 'discount' => (int) ($l['discount'] ?? 0)], $data['lines']);
@@ -509,7 +524,8 @@ class FormulirDagang
         }
 
         return [['contact_id' => $data['contact_id'], 'date' => $awal ? $this->sebelumMulai() : $data['date'], 'memo' => $data['memo'] ?? ($awal ? 'Saldo awal uang muka' : null), 'reference' => $data['reference'] ?? null, 'is_opening' => $awal,
-            'cash_account_id' => $awal ? null : $data['cash_account_id'], 'amount' => (int) $data['amount'], 'deposit' => (int) $data['amount'] - $dibagi, 'discount_account_id' => $potongan > 0 ? $data['discount_account_id'] : null], $baris];
+            'cash_account_id' => $awal ? null : $data['cash_account_id'], 'amount' => (int) $data['amount'], 'deposit' => (int) $data['amount'] - $dibagi, 'discount_account_id' => $potongan > 0 ? $data['discount_account_id'] : null,
+            'deposit_tax_id' => ! $awal && (int) $data['amount'] > $dibagi && Ppn::aktif() && Ppn::pengaturan()['uang_muka'] ? ($data['deposit_tax_id'] ?? null) : null], $baris];
     }
 
     private function isianSaldo(Jenis $jenis, Request $request): array

@@ -27,7 +27,8 @@
         @endif
         <div class="flex flex-wrap items-start justify-between gap-4 border-t border-line p-5 text-sm">
             <div class="w-full space-y-3 sm:w-72">@if ($invoices->isNotEmpty())<button type="button" class="link cursor-pointer" x-show="!cuts" @click="cuts = true">Ada potongan atau biaya</button>
-                <div x-show="cuts" x-cloak><x-field name="discount_account_id" label="Akun potongan" hint="Misalnya diskon pelunasan atau biaya transfer yang ditanggung."><x-account-select id="discount_account_id" name="discount_account_id" :accounts="$discountAccounts" :value="old('discount_account_id', $document->discount_account_id)" /></x-field></div>@endif</div>
+                <div x-show="cuts" x-cloak><x-field name="discount_account_id" label="Akun potongan" hint="Misalnya diskon pelunasan atau biaya transfer yang ditanggung."><x-account-select id="discount_account_id" name="discount_account_id" :accounts="$discountAccounts" :value="old('discount_account_id', $document->discount_account_id)" /></x-field></div>@endif
+                @if ($tax['aktif'] && $tax['uang_muka'])<div x-show="rest() > 0" x-cloak><x-field name="deposit_tax_id" label="Pajak uang muka" hint="Uang mukanya dianggap sudah termasuk pajak."><select id="deposit_tax_id" name="deposit_tax_id" class="input"><option value="">Tanpa pajak</option>@foreach ($taxes as $t)<option value="{{ $t->id }}" @selected((string) old('deposit_tax_id', $document->deposit_tax_id) === (string) $t->id)>{{ $t->name }}</option>@endforeach</select></x-field></div>@endif</div>
             <dl class="ml-auto w-full max-w-72 space-y-1.5 tabular-nums"><div class="flex justify-between"><dt>Untuk faktur</dt><dd x-text="money(used())"></dd></div><div class="flex justify-between font-semibold" :class="rest() < 0 && 'text-red-700'"><dt x-text="rest() < 0 ? 'Kelebihan dibagikan' : 'Menjadi uang muka'"></dt><dd x-text="money(Math.abs(rest()))"></dd></div></dl>
         </div>
     </div>

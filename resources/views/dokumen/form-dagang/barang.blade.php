@@ -1,9 +1,11 @@
 @php
     $priced = $stage !== 'kirim'; $estimate = $stage === 'kirim' && ! $side->jual() && auth()->user()->can('lihat-hpp') && ! $document->order_id;
     $fromShipment = collect($rows)->contains(fn ($r) => ! empty($r['shipment_line_id']));
-    $grid = $priced ? 'sm:grid-cols-[2.6fr_0.9fr_0.9fr_1.2fr_0.9fr_1.1fr_2.25rem]' : ($estimate ? 'sm:grid-cols-[2.6fr_1fr_1fr_1.2fr_2.25rem]' : 'sm:grid-cols-[2.6fr_1fr_1fr_2.25rem]');
+    $taxed = $priced && $taxes->isNotEmpty();
+    $grid = $taxed ? 'sm:grid-cols-[2.3fr_0.8fr_0.8fr_1.1fr_0.8fr_1.1fr_1.1fr_2.25rem]' : ($priced ? 'sm:grid-cols-[2.6fr_0.9fr_0.9fr_1.2fr_0.9fr_1.1fr_2.25rem]' : ($estimate ? 'sm:grid-cols-[2.6fr_1fr_1fr_1.2fr_2.25rem]' : 'sm:grid-cols-[2.6fr_1fr_1fr_2.25rem]'));
 @endphp
-<div x-data="tradeLines(@js(['rows' => $rows, 'items' => $items, 'discount' => old('discount', $document->discount)]))">
+<div x-data="tradeLines(@js(['rows' => $rows, 'items' => $items, 'discount' => old('discount', $document->discount), 'inclusive' => $taxed && (bool) old('price_includes_tax', $document->price_includes_tax), 'tax' => $taxed ? $tax['bawaan'] : null,
+    'taxes' => $taxed ? $taxes->map(fn ($t) => ['id' => $t->id, 'name' => $t->name, 'factor' => $t->pengali()])->values() : []]))">
     @if ($source)<p class="px-5 pt-5 text-sm">Dari <a class="link" href="{{ route('dokumen.show', [$source::jenis()->slug(), $source->id]) }}">{{ $source->number }}</a>. {{ $document->quote_id ? '' : 'Hapus atau kosongkan jumlah barang yang belum ikut.' }}</p>@endif
     <div class="grid gap-x-5 gap-y-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
         <x-contact-field :$side :$contacts :$document :$contact :$fixed />
@@ -21,7 +23,8 @@
         <x-input name="memo" label="Keterangan" :value="$document->memo" span :class="$stage === 'faktur' && ! $fromShipment ? 'lg:col-span-3' : 'lg:col-span-4'" maxlength="500" />
     </div>
     <div class="border-t border-line p-5">
-        <div class="mb-1.5 hidden gap-2 text-xs font-medium text-muted sm:grid {{ $grid }}" aria-hidden="true"><span>Barang</span><span>Satuan</span><span class="text-right">Jumlah</span>@if ($priced)<span class="text-right">Harga</span><span class="text-right">Diskon</span><span class="text-right">Nilai</span>@elseif ($estimate)<span class="text-right">Perkiraan harga</span>@endif<span></span></div>
+        @if ($taxed)<div class="mb-4 flex flex-wrap gap-x-5 gap-y-2 text-sm" role="radiogroup" aria-label="Harga"><label class="flex items-center gap-2"><input type="radio" name="price_includes_tax" value="0" class="size-4 accent-rose-700" :checked="!inclusive" @change="inclusive = false">Harga belum termasuk pajak</label><label class="flex items-center gap-2"><input type="radio" name="price_includes_tax" value="1" class="size-4 accent-rose-700" :checked="inclusive" @change="inclusive = true">Harga sudah termasuk pajak</label></div>@endif
+        <div class="mb-1.5 hidden gap-2 text-xs font-medium text-muted sm:grid {{ $grid }}" aria-hidden="true"><span>Barang</span><span>Satuan</span><span class="text-right">Jumlah</span>@if ($priced)<span class="text-right">Harga</span><span class="text-right">Diskon</span>@if ($taxed)<span>Pajak</span>@endif<span class="text-right">Nilai</span>@elseif ($estimate)<span class="text-right">Perkiraan harga</span>@endif<span></span></div>
         <template x-for="(row, i) in rows" :key="row.key">
             <div class="mb-3 grid grid-cols-2 items-start gap-2 border-b border-line pb-3 sm:mb-2 sm:border-0 sm:pb-0 {{ $grid }}">
                 <div class="relative col-span-2 sm:col-span-1">
@@ -43,6 +46,7 @@
                 @endif
                 @if ($priced)
                     <div><input class="input text-right tabular-nums" :name="`lines[${i}][discount]`" x-model="row.discount" autocomplete="off" maxlength="20" placeholder="10% / 5.000" aria-label="Diskon"></div>
+                    @if ($taxed)<div class="max-sm:col-span-2"><select class="input" :name="`lines[${i}][tax_id]`" x-model="row.tax_id" aria-label="Pajak"><option value="">Tanpa pajak</option>@foreach ($taxes as $t)<option value="{{ $t->id }}" :selected="row.tax_id === '{{ $t->id }}'">{{ $t->name }}</option>@endforeach</select></div>@endif
                     <p class="py-2 text-right text-sm tabular-nums max-sm:col-span-2" x-text="grouped(amount(row)) || 0"></p>
                 @endif
                 <button type="button" class="btn-icon max-sm:col-span-2 max-sm:w-auto max-sm:justify-self-start max-sm:px-2 max-sm:text-sm" @click="remove(i)" :aria-label="`Hapus baris ${i + 1}`"><x-icon name="x" class="size-4 max-sm:hidden" /><span class="sm:hidden">Hapus baris</span></button>
@@ -57,7 +61,8 @@
                 <dl class="ml-auto w-full max-w-80 space-y-2 text-sm tabular-nums sm:pr-11">
                     <div class="flex justify-between gap-4"><dt>Subtotal</dt><dd x-text="grouped(subtotal()) || 0"></dd></div>
                     <div class="flex items-center justify-between gap-4"><dt><label for="discount">Diskon</label></dt><dd class="flex items-center gap-3"><input id="discount" name="discount" class="input h-8 w-28 text-right" x-model="discount" autocomplete="off" maxlength="20" placeholder="10% / 5.000"><span class="min-w-16 text-right" x-text="cut() ? '−' + grouped(cut()) : 0"></span></dd></div>
-                    <div class="flex justify-between gap-4 border-t border-line pt-2 text-base font-semibold"><dt>Total</dt><dd x-text="'Rp ' + (grouped(subtotal() - cut()) || 0)"></dd></div>
+                    @if ($taxed)<template x-for="t in taxes()" :key="t.id"><div class="flex justify-between gap-4"><dt x-text="(inclusive ? 'Termasuk ' : '') + t.name"></dt><dd x-text="grouped(t.amount)"></dd></div></template>@endif
+                    <div class="flex justify-between gap-4 border-t border-line pt-2 text-base font-semibold"><dt>Total</dt><dd x-text="'Rp ' + (grouped(grandTotal()) || 0)"></dd></div>
                 </dl>
             @endif
         </div>

@@ -6,6 +6,7 @@ use App\Models\Account;
 use App\Models\Contact;
 use App\Models\Item;
 use App\Models\Jenis;
+use App\Models\Tax;
 use App\Support\Kuantitas;
 use App\Support\Sisi;
 use Carbon\CarbonImmutable;
@@ -74,6 +75,59 @@ class LaporanDagang
         $baris[] = $this->total([null, null, 'Total dan sisa akhir', $t, $k, $sisa]);
 
         return ['baris' => $baris, 'total' => $sisa] + $kosong;
+    }
+
+    /**
+     * PPN keluaran dan masukan per dokumen. Dokumen yang dibatalkan pada periode sesudahnya muncul sebagai pengurang di periode pembatalannya,
+     * sehingga rekap masa yang sudah ditutup tidak berubah.
+     */
+    public function ppn(CarbonImmutable $dari, CarbonImmutable $sampai): array
+    {
+        $tarif = Tax::all()->keyBy('id');
+        $baris = [];
+        $total = [];
+        foreach (Sisi::cases() as $sisi) {
+            $baris[] = ['jenis' => 'judul', 'sel' => [$sisi->jual() ? 'PPN keluaran' : 'PPN masukan'], 'tingkat' => 0, 'url' => null];
+            $jumlah = [0, 0, 0];
+            foreach ($this->dokumenPajak($sisi, $dari, $sampai) as $r) {
+                $t = $tarif[$r->tax_id];
+                $dasar = $t->dasar(abs((int) $r->net)) * ($r->net < 0 ? -1 : 1);
+                $angka = [(int) $r->net, $dasar, (int) $r->tax];
+                $baris[] = $this->baris([$r->nomor, CarbonImmutable::parse($r->tanggal)->format('d/m/Y'), $r->name, $r->npwp, $t->name, ...$angka], route('dokumen.show', [Jenis::dari($sisi, $r->tahap)->slug(), $r->id]));
+                $jumlah = array_map(fn ($a, $b) => $a + $b, $jumlah, $angka);
+            }
+            $baris[] = $this->total([$sisi->jual() ? 'Total keluaran' : 'Total masukan', null, null, null, null, ...$jumlah]);
+            $total[$sisi->value] = $jumlah[2];
+        }
+        $selisih = $total['sales'] - $total['purchase'];
+        $baris[] = $this->total([$selisih >= 0 ? 'PPN yang harus disetor' : 'PPN lebih bayar', null, null, null, null, null, null, abs($selisih)]);
+
+        return ['judul' => 'Rekap PPN', 'periode' => tanggal($dari).' sampai '.tanggal($sampai), 'baris' => $baris, 'total' => $total + ['selisih' => $selisih],
+            'kolom' => ['Nomor', 'Tanggal', 'Kontak', 'NPWP', 'Tarif', '#Nilai', '#Dasar pajak', '#PPN']];
+    }
+
+    private function dokumenPajak(Sisi $sisi, CarbonImmutable $dari, CarbonImmutable $sampai): Collection
+    {
+        // tahap => [query baris, tabel dokumen, kolom tarif, nilai sebelum pajak, pajak, tanda]
+        $sumber = [
+            'faktur' => [DB::table('invoice_lines as l')->join('invoices as d', 'd.id', '=', 'l.invoice_id'), 'l.tax_id', 'l.net', 'l.tax', 1],
+            'retur' => [DB::table('trade_return_lines as l')->join('trade_returns as d', 'd.id', '=', 'l.trade_return_id')->join('invoice_lines as f', 'f.id', '=', 'l.invoice_line_id'), 'f.tax_id', 'l.net', 'l.tax', -1],
+            'bayar' => [DB::table('payments as d'), 'd.deposit_tax_id', 'd.deposit - d.deposit_tax', 'd.deposit_tax', 1],
+            'saldo' => [DB::table('settlement_lines as l')->join('settlements as d', 'd.id', '=', 'l.settlement_id')->join('payments as f', 'f.id', '=', 'l.payment_id'), 'f.deposit_tax_id', 'l.amount - l.tax', 'l.tax', -1],
+            'kembali' => [DB::table('refund_lines as l')->join('refunds as d', 'd.id', '=', 'l.refund_id')->join('payments as f', 'f.id', '=', 'l.payment_id'), 'f.deposit_tax_id', 'l.amount - l.tax', 'l.tax', -1],
+        ];
+        $hasil = collect();
+        foreach ($sumber as $tahap => [$q, $kolomTarif, $nilai, $pajak, $tanda]) {
+            $q->join('contacts as c', 'c.id', '=', 'd.contact_id')->where('d.kind', $sisi->value)->whereNotNull($kolomTarif)->whereRaw("$pajak > 0")
+                ->groupBy('d.id', 'd.number', 'd.date', 'd.reversal_date', 'c.name', 'c.npwp', $kolomTarif)
+                ->selectRaw("d.id, d.number, d.date, d.reversal_date, c.name, c.npwp, $kolomTarif as tax_id, SUM($nilai) as net, SUM($pajak) as tax");
+            $rapikan = fn (string $kolomTanggal, int $arah, string $akhiran) => fn ($r) => (object) ['tahap' => $tahap, 'id' => $r->id, 'nomor' => $r->number.$akhiran, 'tanggal' => $r->$kolomTanggal,
+                'name' => $r->name, 'npwp' => $r->npwp, 'tax_id' => $r->tax_id, 'net' => $arah * (int) $r->net, 'tax' => $arah * (int) $r->tax];
+            $hasil = $hasil->concat(Sisa::aktif(clone $q, 'd', $sampai)->where('d.date', '>=', $dari->toDateString())->get()->map($rapikan('date', $tanda, '')))
+                ->concat((clone $q)->where('d.status', 'void')->where('d.date', '<', $dari->toDateString())->whereBetween('d.reversal_date', [$dari->toDateString(), $sampai->toDateString()])->get()->map($rapikan('reversal_date', -$tanda, '-BATAL')));
+        }
+
+        return $hasil->sortBy([['tanggal', 'asc'], ['nomor', 'asc']])->values();
     }
 
     public function perKontak(Sisi $sisi, CarbonImmutable $dari, CarbonImmutable $sampai, bool $hpp): array

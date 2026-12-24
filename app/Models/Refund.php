@@ -42,9 +42,10 @@ abstract class Refund extends Model
     public function barisJurnal(): array
     {
         $uangMuka = (int) $this->lines()->whereNotNull('payment_id')->sum('amount');
+        $pajak = $this->pajakUangMuka();
         [$lawan, $kas] = static::sisi() === Sisi::Jual ? ['debit', 'credit'] : ['credit', 'debit'];
 
-        return (new BarisJurnal)->$lawan(static::sisi()->uangMuka(), $uangMuka)->$lawan(static::sisi()->tagihan(), $this->total - $uangMuka)
+        return (new BarisJurnal)->$lawan(static::sisi()->uangMuka(), $uangMuka - $pajak)->$lawan(static::sisi()->ppn(), $pajak)->$lawan(static::sisi()->tagihan(), $this->total - $uangMuka)
             ->$kas($this->cash_account_id, $this->total)->semua($this->project_id);
     }
 }

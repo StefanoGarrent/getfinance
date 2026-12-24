@@ -19,7 +19,7 @@ abstract class Order extends Model
 
     protected function casts(): array
     {
-        return ['due_date' => 'immutable_date', 'closed_at' => 'datetime', 'subtotal' => 'integer', 'discount_amount' => 'integer', 'total' => 'integer', 'contact_id' => 'integer'];
+        return ['due_date' => 'immutable_date', 'closed_at' => 'datetime', 'subtotal' => 'integer', 'discount_amount' => 'integer', 'tax_total' => 'integer', 'price_includes_tax' => 'boolean', 'total' => 'integer', 'contact_id' => 'integer'];
     }
 
     public function quote(): BelongsTo

@@ -65,7 +65,7 @@ class Pemeriksaan
                 $masalah[] = "Saldo {$s->number} terpakai melebihi nilainya.";
             }
             $bandingkan($sisi->tagihan(), (int) $faktur->sum('sisa') - $saldo->where('jenis', 'trade_return')->sum('sisa'));
-            $bandingkan($sisi->uangMuka(), $saldo->where('jenis', 'payment')->sum('sisa'));
+            $bandingkan($sisi->uangMuka(), $saldo->where('jenis', 'payment')->sum(fn ($s) => $s->sisa - $s->sisa_pajak));
             $baris = ShipmentLine::whereIn('shipment_id', DB::table('shipments')->where('kind', $sisi->value)->where('status', 'posted')->select('id'))->get();
             $bandingkan($sisi->antara(), (int) $baris->chunk(1000)->sum(fn ($b) => Sisa::kiriman($b)->sum(fn ($s) => $s[1])));
         }

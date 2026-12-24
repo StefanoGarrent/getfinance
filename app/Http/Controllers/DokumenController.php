@@ -287,7 +287,7 @@ class DokumenController extends Controller
     private function form(Jenis $jenis, Model $dokumen): View
     {
         if ($jenis->sisi()) {
-            return $this->formDagang($jenis, $dokumen, $dokumen->lines()->get()->map(fn ($l) => $l->attributesToArray())->all());
+            return $this->formDagang($jenis, $dokumen, $dokumen->lines()->get()->map(fn ($l) => ['saved' => '1'] + $l->attributesToArray())->all());
         }
 
         return view('dokumen.form', ['jenis' => $jenis, 'document' => $dokumen, 'lines' => $dokumen->exists && method_exists($dokumen, 'lines') ? $dokumen->lines()->get() : collect()]
@@ -317,9 +317,9 @@ class DokumenController extends Controller
             Jenis::StokAwal, Jenis::Opname => ['warehouse', 'lines.item'],
             Jenis::Jurnal, Jenis::SaldoAwal => ['lines.account'],
             default => ['contact', ...match ($jenis->tahap()) {
-                'pesanan' => ['lines.item'],
+                'pesanan' => ['lines.item', 'lines.taxRate'],
                 'kirim' => ['lines.item', 'warehouse'],
-                'faktur' => ['lines.item', 'lines.account', 'warehouse'],
+                'faktur' => ['lines.item', 'lines.account', 'lines.taxRate', 'warehouse'],
                 'retur' => ['lines.item', 'warehouse'],
                 'bayar' => ['lines', 'cashAccount', 'discountAccount'],
                 'saldo' => ['lines', 'invoice'],

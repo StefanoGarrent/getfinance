@@ -50,10 +50,11 @@ abstract class Settlement extends Model
     public function barisJurnal(): array
     {
         $uangMuka = (int) $this->lines()->whereNotNull('payment_id')->sum('amount');
+        $pajak = $this->pajakUangMuka();
         $jurnal = new BarisJurnal;
         static::sisi() === Sisi::Jual
-            ? $jurnal->debit('customer_deposit', $uangMuka)->credit('receivable', $uangMuka)
-            : $jurnal->debit('payable', $uangMuka)->credit('supplier_deposit', $uangMuka);
+            ? $jurnal->debit('customer_deposit', $uangMuka - $pajak)->debit('vat_out', $pajak)->credit('receivable', $uangMuka)
+            : $jurnal->debit('payable', $uangMuka)->credit('supplier_deposit', $uangMuka - $pajak)->credit('vat_in', $pajak);
 
         return $jurnal->semua($this->project_id);
     }

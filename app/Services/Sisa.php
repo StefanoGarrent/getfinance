@@ -84,14 +84,14 @@ class Sisa
      * Sisa baris faktur yang belum diretur.
      *
      * @param  Collection<int, InvoiceLine>  $baris
-     * @return Collection<int, array{0: int, 1: int, 2: int}> id => [sisa jumlah, sisa nilai bersih, sisa HPP]
+     * @return Collection<int, array{0: int, 1: int, 2: int, 3: int}> id => [sisa jumlah, sisa nilai bersih, sisa HPP, sisa pajak]
      */
     public static function barisFaktur(Collection $baris): Collection
     {
         $id = $baris->pluck('id')->all();
-        [$q, $n, $c] = array_map(fn ($kolom) => self::pakai('trade_return', 'invoice_line_id', $id, $kolom), ['qty', 'net', 'cost']);
+        [$q, $n, $c, $p] = array_map(fn ($kolom) => self::pakai('trade_return', 'invoice_line_id', $id, $kolom), ['qty', 'net', 'cost', 'tax']);
 
-        return $baris->mapWithKeys(fn ($b) => [$b->id => [Kuantitas::int($b->qty) - Kuantitas::int($q[$b->id] ?? 0), $b->net - (int) ($n[$b->id] ?? 0), $b->cost - (int) ($c[$b->id] ?? 0)]]);
+        return $baris->mapWithKeys(fn ($b) => [$b->id => [Kuantitas::int($b->qty) - Kuantitas::int($q[$b->id] ?? 0), $b->net - (int) ($n[$b->id] ?? 0), $b->cost - (int) ($c[$b->id] ?? 0), $b->tax - (int) ($p[$b->id] ?? 0)]]);
     }
 
     /** Faktur berlaku beserta sisa tagihannya di kolom `sisa`. */
@@ -122,7 +122,7 @@ class Sisa
     /**
      * Uang muka dan saldo kredit retur beserta sisanya.
      *
-     * @return Collection<int, object{jenis: string, id: int, kind: string, contact_id: int, number: string, date: string, total: int, sisa: int}>
+     * @return Collection<int, object{jenis: string, id: int, kind: string, contact_id: int, number: string, date: string, total: int, sisa: int, pajak: int, sisa_pajak: int}>
      */
     public static function saldo(?Sisi $sisi = null, ?int $kontak = null, ?CarbonInterface $per = null): Collection
     {
@@ -132,16 +132,19 @@ class Sisa
                 ->selectRaw("? as jenis, d.id, d.kind, d.contact_id, d.number, d.date, d.$kolom as total", [$jenis]);
             foreach (['settlement', 'refund'] as $n => $pakai) {
                 $q->leftJoinSub(self::aktif(DB::table($pakai.'_lines as l')->join($pakai.'s as p', 'p.id', '=', "l.{$pakai}_id"), 'p', $per)
-                    ->whereNotNull("l.{$jenis}_id")->groupBy("l.{$jenis}_id")->selectRaw("l.{$jenis}_id as asal, SUM(l.amount) as n"), "p$n", "p$n.asal", '=', 'd.id');
+                    ->whereNotNull("l.{$jenis}_id")->groupBy("l.{$jenis}_id")->selectRaw("l.{$jenis}_id as asal, SUM(l.amount) as n, SUM(l.tax) as t"), "p$n", "p$n.asal", '=', 'd.id');
             }
 
-            return $q->selectRaw("CAST(d.$kolom AS SIGNED) - COALESCE(p0.n, 0) - COALESCE(p1.n, 0) as sisa")->get();
+            return $q->selectRaw("CAST(d.$kolom AS SIGNED) - COALESCE(p0.n, 0) - COALESCE(p1.n, 0) as sisa")
+                ->selectRaw($jenis === 'payment' ? 'd.deposit_tax as pajak, CAST(d.deposit_tax AS SIGNED) - COALESCE(p0.t, 0) - COALESCE(p1.t, 0) as sisa_pajak' : '0 as pajak, 0 as sisa_pajak')->get();
         };
 
         return $sumber('payment', 'payments', 'deposit')->concat($sumber('trade_return', 'trade_returns', 'credit'))
             ->each(function ($r) {
                 $r->sisa = (int) $r->sisa;
                 $r->total = (int) $r->total;
+                $r->pajak = (int) $r->pajak;
+                $r->sisa_pajak = (int) $r->sisa_pajak;
             })->sortBy('date')->values();
     }
 }

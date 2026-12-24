@@ -24,6 +24,12 @@ enum Sisi: string
         return $this->jual() ? 'customer_deposit' : 'supplier_deposit';
     }
 
+    /** Akun PPN keluaran atau masukan. */
+    public function ppn(): string
+    {
+        return $this->jual() ? 'vat_out' : 'vat_in';
+    }
+
     /** Barang yang sudah dikirim atau diterima tetapi belum difakturkan. */
     public function antara(): string
     {

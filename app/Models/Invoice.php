@@ -21,7 +21,7 @@ abstract class Invoice extends Model
 
     protected function casts(): array
     {
-        return ['due_date' => 'immutable_date', 'is_opening' => 'boolean', 'subtotal' => 'integer', 'discount_amount' => 'integer', 'total' => 'integer', 'contact_id' => 'integer', 'warehouse_id' => 'integer', 'order_id' => 'integer'];
+        return ['due_date' => 'immutable_date', 'is_opening' => 'boolean', 'subtotal' => 'integer', 'discount_amount' => 'integer', 'tax_total' => 'integer', 'price_includes_tax' => 'boolean', 'total' => 'integer', 'contact_id' => 'integer', 'warehouse_id' => 'integer', 'order_id' => 'integer'];
     }
 
     public function order(): BelongsTo
@@ -110,7 +110,7 @@ abstract class Invoice extends Model
     {
         $jurnal = new BarisJurnal;
         $jual = static::sisi() === Sisi::Jual;
-        $jual ? $jurnal->debit('receivable', $this->total) : $jurnal->credit('payable', $this->total);
+        $jual ? $jurnal->debit('receivable', $this->total)->credit('vat_out', $this->tax_total) : $jurnal->credit('payable', $this->total)->debit('vat_in', $this->tax_total);
 
         foreach ($this->lines()->get() as $l) {
             $barang = $l->item_id ? Item::with('category')->findOrFail($l->item_id) : null;

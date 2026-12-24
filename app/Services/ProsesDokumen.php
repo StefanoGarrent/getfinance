@@ -84,7 +84,7 @@ class ProsesDokumen
             $baru = $dokumen->replicate([...$lepas, 'closed_at', 'number', 'status', 'posted_by', 'posted_at', 'voided_by', 'voided_at', 'reversal_date', 'void_reason', 'source_app', 'source_ref']);
             $baru->forceFill(['status' => 'draft', 'created_by' => $oleh->id, 'copied_from_id' => $dokumen->id])->save();
             if (method_exists($dokumen, 'lines')) {
-                $baru->lines()->createMany($dokumen->lines()->get()->map(fn ($l) => $l->replicate([$baru->getForeignKey(), ...$lepas, 'value', 'system_qty', 'cost'])->getAttributes())->all());
+                $baru->lines()->createMany($dokumen->lines()->get()->map(fn ($l) => $l->replicate([$baru->getForeignKey(), ...$lepas, 'value', 'system_qty', 'cost', ...(in_array($dokumen::jenis()->tahap(), ['retur', 'saldo', 'kembali'], true) ? ['tax'] : [])])->getAttributes())->all());
             }
 
             return $baru;

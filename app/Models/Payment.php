@@ -19,7 +19,7 @@ abstract class Payment extends Model
 
     protected function casts(): array
     {
-        return ['is_opening' => 'boolean', 'amount' => 'integer', 'deposit' => 'integer', 'contact_id' => 'integer', 'cash_account_id' => 'integer', 'discount_account_id' => 'integer'];
+        return ['is_opening' => 'boolean', 'amount' => 'integer', 'deposit' => 'integer', 'deposit_tax' => 'integer', 'deposit_tax_id' => 'integer', 'contact_id' => 'integer', 'cash_account_id' => 'integer', 'discount_account_id' => 'integer'];
     }
 
     public function cashAccount(): BelongsTo
@@ -84,6 +84,7 @@ abstract class Payment extends Model
         $lines = $this->lines()->get();
         $potongan = (int) $lines->sum('discount');
         $this->deposit = $this->amount - (int) $lines->sum('amount');
+        $this->deposit_tax = $this->deposit_tax_id && $this->deposit > 0 ? Tax::findOrFail($this->deposit_tax_id)->terkandung($this->deposit) : 0;
         $uang = $this->is_opening ? Account::system('opening_equity')->id : $this->cash_account_id;
 
         $jurnal = new BarisJurnal;
@@ -92,7 +93,7 @@ abstract class Payment extends Model
         if ($potongan > 0) {
             $jurnal->$masuk($this->discount_account_id, $potongan);
         }
-        $jurnal->$keluar(static::sisi()->tagihan(), (int) $lines->sum('amount') + $potongan)->$keluar(static::sisi()->uangMuka(), $this->deposit);
+        $jurnal->$keluar(static::sisi()->tagihan(), (int) $lines->sum('amount') + $potongan)->$keluar(static::sisi()->uangMuka(), $this->deposit - $this->deposit_tax)->$keluar(static::sisi()->ppn(), $this->deposit_tax);
 
         return $jurnal->semua($this->project_id);
     }

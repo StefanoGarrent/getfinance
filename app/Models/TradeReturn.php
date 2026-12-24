@@ -22,7 +22,7 @@ abstract class TradeReturn extends Model
 
     protected function casts(): array
     {
-        return ['contact_id' => 'integer', 'warehouse_id' => 'integer', 'invoice_id' => 'integer', 'shipment_id' => 'integer', 'total' => 'integer', 'applied' => 'integer', 'credit' => 'integer'];
+        return ['contact_id' => 'integer', 'warehouse_id' => 'integer', 'invoice_id' => 'integer', 'shipment_id' => 'integer', 'total' => 'integer', 'tax_total' => 'integer', 'applied' => 'integer', 'credit' => 'integer'];
     }
 
     public function invoice(): BelongsTo
@@ -77,41 +77,42 @@ abstract class TradeReturn extends Model
     public function gerakkan(Persediaan $stok): array
     {
         $jurnal = new BarisJurnal;
-        $total = 0;
+        $total = $totalPajak = 0;
         foreach ($this->lines()->get() as $l) {
-            [$bersih, $biaya] = $this->nilaiBaris($l);
+            [$bersih, $biaya, $pajak] = $this->nilaiBaris($l);
             $barang = $l->item_id ? Item::with('category')->findOrFail($l->item_id) : null;
             static::sisi() === Sisi::Jual ? $this->barisJual($l, $barang, $biaya, $stok, $jurnal) : $this->barisBeli($l, $barang, $bersih, $biaya, $stok, $jurnal);
-            $l->update(['net' => $bersih, 'cost' => $biaya]);
-            $total += $bersih;
+            $l->update(['net' => $bersih, 'cost' => $biaya, 'tax' => $pajak]);
+            $total += $bersih + $pajak;
+            $totalPajak += $pajak;
         }
 
         if ($this->invoice_id) {
             static::sisi() === Sisi::Jual
-                ? $jurnal->debit('sales_return', $total)->credit('receivable', $total)
-                : $jurnal->debit('payable', $total);
+                ? $jurnal->debit('sales_return', $total - $totalPajak)->debit('vat_out', $totalPajak)->credit('receivable', $total)
+                : $jurnal->debit('payable', $total)->credit('vat_in', $totalPajak);
         }
         $dipakai = $this->invoice_id ? min($total, max(0, Sisa::satuFaktur($this->invoice()->firstOrFail()))) : 0;
-        $this->forceFill(['total' => $total, 'applied' => $dipakai, 'credit' => $total - $dipakai]);
+        $this->forceFill(['total' => $total, 'tax_total' => $totalPajak, 'applied' => $dipakai, 'credit' => $total - $dipakai]);
 
         return $jurnal->semua($this->project_id);
     }
 
-    /** @return array{0: int, 1: int} nilai tagihan dan biaya bagian yang diretur */
+    /** @return array{0: int, 1: int, 2: int} nilai sebelum pajak, biaya, dan pajak bagian yang diretur */
     private function nilaiBaris(TradeReturnLine $l): array
     {
         $qty = Kuantitas::int($l->qty);
         if ($l->invoice_line_id) {
             $asal = InvoiceLine::findOrFail($l->invoice_line_id);
-            [$sisaQty, $sisaBersih, $sisaBiaya] = Sisa::barisFaktur(collect([$asal]))[$asal->id];
+            [$sisaQty, $sisaBersih, $sisaBiaya, $sisaPajak] = Sisa::barisFaktur(collect([$asal]))[$asal->id];
             $semua = Kuantitas::int($asal->qty);
 
-            return [Nilai::sebagian($asal->net, $qty, $semua, $sisaQty, $sisaBersih), Nilai::sebagian($asal->cost, $qty, $semua, $sisaQty, $sisaBiaya)];
+            return [Nilai::sebagian($asal->net, $qty, $semua, $sisaQty, $sisaBersih), Nilai::sebagian($asal->cost, $qty, $semua, $sisaQty, $sisaBiaya), Nilai::sebagian($asal->tax, $qty, $semua, $sisaQty, $sisaPajak)];
         }
         $asal = ShipmentLine::findOrFail($l->shipment_line_id);
         [$sisaQty, $sisaNilai] = Sisa::kiriman(collect([$asal]))[$asal->id];
 
-        return [0, Nilai::sebagian($asal->value, $qty, Kuantitas::int($asal->qty), $sisaQty, $sisaNilai)];
+        return [0, Nilai::sebagian($asal->value, $qty, Kuantitas::int($asal->qty), $sisaQty, $sisaNilai), 0];
     }
 
     private function barisJual(TradeReturnLine $l, ?Item $barang, int $biaya, Persediaan $stok, BarisJurnal $jurnal): void

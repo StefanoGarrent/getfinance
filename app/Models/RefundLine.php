@@ -12,6 +12,6 @@ class RefundLine extends Model
 
     protected function casts(): array
     {
-        return ['payment_id' => 'integer', 'trade_return_id' => 'integer', 'amount' => 'integer'];
+        return ['tax' => 'integer', 'payment_id' => 'integer', 'trade_return_id' => 'integer', 'amount' => 'integer'];
     }
 }

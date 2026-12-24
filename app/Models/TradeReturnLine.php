@@ -13,7 +13,7 @@ class TradeReturnLine extends Model
 
     protected function casts(): array
     {
-        return ['item_id' => 'integer', 'invoice_line_id' => 'integer', 'shipment_line_id' => 'integer', 'net' => 'integer', 'cost' => 'integer'];
+        return ['tax' => 'integer', 'item_id' => 'integer', 'invoice_line_id' => 'integer', 'shipment_line_id' => 'integer', 'net' => 'integer', 'cost' => 'integer'];
     }
 
     public function item(): BelongsTo
