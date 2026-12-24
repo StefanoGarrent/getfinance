@@ -1,17 +1,18 @@
-@props(['title'])
+@props(['title', 'width' => 'max-w-6xl', 'back' => null])
 @php
     $user = auth()->user();
     $doc = fn (string $slug) => [route('dokumen.index', $slug), request()->routeIs('dokumen.*') && request()->route('jenis') === $slug];
     $page = fn (string $route, string $pattern) => [route($route), request()->routeIs($pattern)];
     $menu = ['' => ['Dashboard' => $page('dashboard', 'dashboard')]];
     if ($user->can('lihat-pembukuan')) {
-        $menu['Kas dan bank'] = ['Penerimaan dan pembayaran' => $doc('kas'), 'Transfer antar rekening' => $doc('transfer')];
+        $menu['Kas dan bank'] = ['Kas masuk dan keluar' => $doc('kas'), 'Transfer antar rekening' => $doc('transfer')];
         $menu['Buku besar'] = ['Jurnal umum' => $doc('jurnal-umum'), 'Daftar akun' => $page('akun.index', 'akun.*'), 'Saldo awal' => $doc('saldo-awal'), 'Tutup periode' => $page('periode', 'periode')];
         $menu['Laporan'] = ['Laporan keuangan' => $page('laporan.index', 'laporan*')];
     }
     if ($user->can('kelola-pengguna')) {
         $menu['Pengaturan'] = ['Perusahaan' => $page('perusahaan', 'perusahaan'), 'Pengguna' => $page('users.index', 'users.*'), 'Log aktivitas' => $page('log', 'log')];
     }
+    $icons = ['Dashboard' => 'dashboard', 'Kas masuk dan keluar' => 'cash', 'Transfer antar rekening' => 'transfer', 'Jurnal umum' => 'journal', 'Daftar akun' => 'accounts', 'Saldo awal' => 'opening', 'Tutup periode' => 'lock', 'Laporan keuangan' => 'report', 'Perusahaan' => 'company', 'Pengguna' => 'users', 'Log aktivitas' => 'log'];
 @endphp
 <!DOCTYPE html>
 <html lang="id">
@@ -24,62 +25,60 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="min-h-screen bg-cream text-black" x-data="{ open: false }" @keydown.escape.window="open = false">
-<header class="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-stone-200 bg-cream px-4 lg:hidden">
-    <a href="{{ route('dashboard') }}"><img src="/logo.svg" alt="Get Finance" class="h-7"></a>
-    <button type="button" class="btn btn-sm" @click="open = !open" :aria-expanded="open" aria-controls="menu">Menu</button>
-</header>
-<div class="lg:flex">
-    <aside id="menu" class="hidden border-b border-stone-200 bg-cream lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-60 lg:shrink-0 lg:flex-col lg:border-r lg:border-b-0" :class="open && '!block'">
-        <a href="{{ route('dashboard') }}" class="hidden px-5 pt-5 pb-3 lg:block"><img src="/logo.svg" alt="Get Finance" class="h-8"></a>
-        <nav class="grow overflow-y-auto px-3 py-2" aria-label="Menu utama">
-            @foreach ($menu as $group => $items)
-                @if ($group)<p class="mt-4 mb-1 px-3 text-xs font-medium text-stone-500">{{ $group }}</p>@endif
-                @foreach ($items as $label => [$url, $active])
-                    <a href="{{ $url }}" @if ($active) aria-current="page" @endif
-                       class="block rounded-lg px-3 py-2 text-sm lg:py-1.5 {{ $active ? 'bg-rose-50 font-medium text-rose-700' : 'hover:bg-stone-200/50' }}">{{ $label }}</a>
-                @endforeach
+<div x-show="open" x-cloak class="fixed inset-0 z-30 bg-black/30 lg:hidden" @click="open = false"></div>
+<aside id="menu" class="fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col border-r border-line bg-sand transition-[translate,visibility] duration-150 max-lg:invisible lg:translate-x-0" :class="open && 'max-lg:!visible translate-x-0!'">
+    <a href="{{ route('dashboard') }}" class="px-5 pt-5 pb-4"><img src="/logo.svg" alt="Get Finance" class="h-7"></a>
+    <nav class="grow overflow-y-auto px-3 pb-4" aria-label="Menu utama">
+        @foreach ($menu as $group => $items)
+            @if ($group)<p class="mt-5 mb-1 px-2.5 text-xs font-medium text-muted">{{ $group }}</p>@endif
+            @foreach ($items as $label => [$url, $active])
+                <a href="{{ $url }}" @if ($active) aria-current="page" @endif
+                   class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm lg:py-1.5 {{ $active ? 'bg-white font-medium text-rose-700 shadow-xs' : 'hover:bg-white/50' }}"><x-icon :name="$icons[$label]" class="size-4.5 {{ $active ? '' : 'text-muted' }}" />{{ $label }}</a>
             @endforeach
-        </nav>
-        <div class="flex items-center justify-between gap-2 border-t border-stone-200 px-6 py-3 text-sm">
-            <a href="{{ route('profile') }}" class="min-w-0 hover:underline">
-                <span class="block truncate font-medium">{{ $user->name }}</span>
-                <span class="block truncate text-xs text-stone-500">{{ $user->roleNames() }}</span>
-            </a>
-            <form method="post" action="{{ route('logout') }}">@csrf<button class="link cursor-pointer text-sm">Keluar</button></form>
-        </div>
-    </aside>
-    <main class="min-w-0 grow px-4 py-6 lg:px-8">
-        <div class="mx-auto max-w-6xl">
-            @can('lihat-pembukuan')
-                <div class="mb-5 flex items-center gap-2" x-data="{ create: false }">
-                    <form action="{{ route('cari') }}" class="min-w-0 grow sm:max-w-sm"><input name="q" type="search" class="input" value="{{ request()->routeIs('cari') && is_string(request('q')) ? request('q') : '' }}" placeholder="Cari nomor, pihak, atau keterangan" aria-label="Cari dokumen"></form>
-                    @can('kelola-pembukuan')
-                        <div class="relative ml-auto" @click.outside="create = false" @keydown.escape="create = false">
-                            <button type="button" class="btn" @click="create = !create" :aria-expanded="create">Buat baru</button>
-                            <div x-show="create" x-cloak class="absolute right-0 z-20 mt-1 w-56 rounded-lg border border-stone-200 bg-white py-1 text-sm shadow-lg">
-                                @foreach (['Penerimaan uang' => ['kas', 'arah' => 'in'], 'Pembayaran uang' => ['kas', 'arah' => 'out'], 'Transfer antar rekening' => ['transfer'], 'Jurnal umum' => ['jurnal-umum']] as $label => $to)
-                                    <a href="{{ route('dokumen.create', $to) }}" class="block px-4 py-2 hover:bg-stone-50">{{ $label }}</a>
-                                @endforeach
-                            </div>
-                        </div>
-                    @endcan
+        @endforeach
+    </nav>
+    <div class="flex items-center gap-2.5 border-t border-line px-3 py-3 text-sm">
+        <a href="{{ route('profile') }}" class="flex min-w-0 grow items-center gap-2.5 rounded-lg px-2 py-1 hover:bg-white/50">
+            <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-rose-700 text-xs font-semibold text-white" aria-hidden="true">{{ mb_strtoupper(mb_substr($user->name, 0, 1)) }}</span>
+            <span class="min-w-0"><span class="block truncate font-medium">{{ $user->name }}</span><span class="block truncate text-xs text-muted">{{ $user->roleNames() }}</span></span>
+        </a>
+        <form method="post" action="{{ route('logout') }}">@csrf<button class="btn-icon hover:bg-white/50" aria-label="Keluar" title="Keluar"><x-icon name="logout" /></button></form>
+    </div>
+</aside>
+<div class="lg:pl-64">
+    <header class="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-line bg-cream px-4 lg:px-8">
+        <button type="button" class="btn-icon -ml-2 lg:hidden" @click="open = true" :aria-expanded="open" aria-controls="menu" aria-label="Buka menu"><x-icon name="menu" class="size-5" /></button>
+        @can('lihat-pembukuan')
+            <form action="{{ route('cari') }}" class="relative min-w-0 grow sm:max-w-md">
+                <x-icon name="search" class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
+                <input name="q" type="search" class="input pl-9" value="{{ request()->routeIs('cari') && is_string(request('q')) ? request('q') : '' }}" placeholder="Cari dokumen" aria-label="Cari nomor, pihak, atau keterangan">
+            </form>
+            @can('kelola-pembukuan')
+                <div class="relative ml-auto" x-data="{ create: false }" @click.outside="create = false" @keydown.escape="create = false">
+                    <button type="button" class="btn" @click="create = !create" :aria-expanded="create"><x-icon name="plus" class="size-4" />Buat baru</button>
+                    <div x-show="create" x-cloak class="absolute right-0 z-20 mt-1.5 w-60 rounded-xl border border-line bg-white p-1.5 text-sm shadow-lg">
+                        @foreach (['Penerimaan uang' => ['cash', ['kas', 'arah' => 'in']], 'Pembayaran uang' => ['cash', ['kas', 'arah' => 'out']], 'Transfer antar rekening' => ['transfer', ['transfer']], 'Jurnal umum' => ['journal', ['jurnal-umum']]] as $label => [$icon, $to])
+                            <a href="{{ route('dokumen.create', $to) }}" class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 hover:bg-cream"><x-icon :name="$icon" class="size-4.5 text-muted" />{{ $label }}</a>
+                        @endforeach
+                    </div>
                 </div>
             @endcan
+        @endcan
+    </header>
+    <main class="px-4 py-6 lg:px-8">
+        <div class="mx-auto max-w-6xl"><div class="{{ $width }}">
             <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
-                <h1 class="text-xl font-semibold">{{ $title }}</h1>
+                <div class="min-w-0">
+                    @isset($back)<a href="{{ $back[1] }}" class="mb-0.5 inline-block text-sm text-muted hover:text-black hover:underline">{{ $back[0] }}</a>@endisset
+                    <div class="flex flex-wrap items-center gap-2.5"><h1 class="text-2xl font-semibold tracking-tight">{{ $title }}</h1>{{ $badge ?? '' }}</div>
+                </div>
                 @isset($actions)<div class="flex flex-wrap gap-2">{{ $actions }}</div>@endisset
             </div>
-            @if (session('success'))
-                <p role="status" class="mb-5 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">{{ session('success') }}</p>
-            @endif
-            @if (session('warning'))
-                <p role="status" class="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{{ session('warning') }}</p>
-            @endif
-            @if (session('error'))
-                <p role="alert" class="mb-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{{ session('error') }}</p>
-            @endif
+            @foreach (['success', 'warning', 'error'] as $tone)
+                @if (session($tone))<x-notice :$tone :role="$tone === 'error' ? 'alert' : 'status'">{{ session($tone) }}</x-notice>@endif
+            @endforeach
             {{ $slot }}
-        </div>
+        </div></div>
     </main>
 </div>
 </body>

@@ -64,7 +64,9 @@ class Laporan
         $tambah = function (string $kelompok) use (&$baris, &$t, $saldo, $dari, $sampai) {
             [$isi, $jumlah] = $this->kelompok($kelompok, $saldo, $dari, $sampai);
             $nama = Account::GROUPS[$kelompok][0];
-            array_push($baris, $this->judul($nama), ...$isi, ...[$this->total(['Total '.mb_strtolower($nama), $jumlah])]);
+            if ($isi !== []) {
+                array_push($baris, $this->judul($nama), ...$isi, ...[$this->total(['Total '.mb_strtolower($nama), $jumlah])]);
+            }
             $t[$kelompok] = $jumlah;
         };
 

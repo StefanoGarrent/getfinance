@@ -1,5 +1,5 @@
 @php $header = $errors->any() ? (bool) old('is_header') : ! $account->is_postable; @endphp
-<x-layout :title="$account->exists ? 'Edit akun' : 'Tambah akun'">
+<x-layout :title="$account->exists ? 'Edit akun' : 'Tambah akun'" width="max-w-3xl" :back="['Daftar akun', route('akun.index')]">
     @if ($account->exists && ! $locked)
         <x-slot:actions><x-delete :action="route('akun.destroy', $account->id)" confirm="Hapus akun {{ $account->label() }}?" /></x-slot:actions>
     @endif

@@ -5,89 +5,94 @@
         Jenis::Kas => [$d->masuk() ? 'Masuk ke' : 'Dibayar dari' => $d->cashAccount->label(), $d->masuk() ? 'Diterima dari' : 'Dibayar kepada' => $d->party ?: '-'],
         Jenis::Transfer => ['Dari' => $d->from->label(), 'Ke' => $d->to->label()] + ($d->fee ? ['Akun biaya' => $d->feeAccount->label()] : []),
         default => [],
-    } + ['Keterangan' => $d->memo ?: '-', 'Dibuat oleh' => $d->creator->name] + ($d->poster ? ['Diberlakukan' => $d->poster->name.', '.$d->posted_at->format('d/m/Y H:i')] : []);
+    };
+    $kind = $jenis === Jenis::Kas ? ($d->masuk() ? 'Penerimaan' : 'Pembayaran') : $jenis->nama();
 @endphp
-<x-layout :title="$d->number ?? 'Draf '.mb_strtolower($jenis->nama())">
+<x-layout :title="$d->number ?? 'Draf '.mb_strtolower($kind)" width="max-w-5xl" :back="[$jenis->nama(), route('dokumen.index', $slug)]">
+    <x-slot:badge><x-status :document="$d" /></x-slot:badge>
     <x-slot:actions>
+        @if ($manage)<form method="post" action="{{ route('dokumen.copy', [$slug, $d->id]) }}">@csrf<button class="btn">Salin</button></form>@endif
+        @unless ($d->isDraft())<a href="{{ route('dokumen.print', [$slug, $d->id]) }}" target="_blank" class="btn">Cetak</a>@endunless
         @if ($manage && $d->isDraft())
             <a href="{{ route('dokumen.edit', [$slug, $d->id]) }}" class="btn">Edit</a>
             <form method="post" action="{{ route('dokumen.post', [$slug, $d->id]) }}">@csrf<button class="btn btn-primary">Berlakukan</button></form>
         @endif
-        @unless ($d->isDraft())<a href="{{ route('dokumen.print', [$slug, $d->id]) }}" target="_blank" class="btn">Cetak</a>@endunless
-        @if ($manage)<form method="post" action="{{ route('dokumen.copy', [$slug, $d->id]) }}">@csrf<button class="btn">Salin</button></form>@endif
     </x-slot:actions>
 
     @if ($errors->any())
-        <div role="alert" class="mb-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">@foreach (array_unique($errors->all()) as $message)<p>{{ $message }}</p>@endforeach</div>
+        <x-notice tone="error" role="alert">@foreach (array_unique($errors->all()) as $message)<p>{{ $message }}</p>@endforeach</x-notice>
     @endif
     @if ($d->isVoid())
-        <p class="mb-5 rounded-lg border border-stone-300 bg-stone-100 px-4 py-3 text-sm">Dibatalkan oleh {{ $d->voider->name }} pada {{ $d->voided_at->format('d/m/Y H:i') }}. Alasan: {{ $d->void_reason }}. Jurnal baliknya bertanggal {{ tanggal($d->reversal_date) }}.</p>
+        <x-notice>Dibatalkan oleh {{ $d->voider->name }} pada {{ $d->voided_at->format('d/m/Y H:i') }}. Alasan: {{ $d->void_reason }}. Jurnal baliknya bertanggal {{ tanggal($d->reversal_date) }}.</x-notice>
     @endif
 
-    <div class="card">
-        <dl class="grid gap-x-6 gap-y-3 p-4 text-sm sm:grid-cols-3">
-            @foreach ($info as $label => $value)<div><dt class="text-stone-500">{{ $label }}</dt><dd class="mt-0.5 break-words">{{ $value }}</dd></div>@endforeach
-            <div><dt class="text-stone-500">Status</dt><dd class="mt-0.5"><x-status :document="$d" /></dd></div>
-        </dl>
-        <div class="table-wrap border-t border-stone-200"><x-document-lines :$jenis :$document /></div>
-    </div>
+    <div class="grid items-start gap-4 lg:grid-cols-3">
+        <div class="min-w-0 space-y-4 lg:col-span-2">
+            <section class="card overflow-hidden">
+                <div class="flex flex-wrap items-start justify-between gap-x-8 gap-y-4 p-5">
+                    <dl class="grid grow gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
+                        @foreach ($info as $label => $value)<div><dt class="text-muted">{{ $label }}</dt><dd class="mt-0.5 font-medium break-words">{{ $value }}</dd></div>@endforeach
+                    </dl>
+                    <div class="w-full border-t border-line pt-4"><p class="text-sm text-muted">Jumlah</p><p class="text-2xl font-semibold tracking-tight tabular-nums">{{ rupiah($d->nilai()) }}</p>@if ($d->memo)<p class="mt-1 text-sm">{{ $d->memo }}</p>@endif</div>
+                </div>
+                <div class="table-wrap border-t border-line"><x-document-lines :$jenis :$document /></div>
+            </section>
 
-    @if ($d->journals->isNotEmpty())
-        <section class="card mt-5">
-            <h2 class="px-4 pt-3 font-semibold">Jurnal</h2>
             @foreach ($d->journals as $j)
-                <p class="px-4 pt-3 text-sm text-stone-600">{{ $j->number }}, {{ tanggal($j->date) }}</p>
-                <div class="table-wrap"><table class="table">
-                    <thead><tr><th>Akun</th><th class="num">Debit</th><th class="num">Kredit</th></tr></thead>
-                    <tbody>@foreach ($j->lines as $l)<tr><td style="padding-left: {{ $l->credit ? 2.25 : 1 }}rem">{{ $l->account->label() }}</td><td class="num">{{ $l->debit ? angka($l->debit) : '' }}</td><td class="num">{{ $l->credit ? angka($l->credit) : '' }}</td></tr>@endforeach</tbody>
-                </table></div>
+                <section class="card overflow-hidden">
+                    <h2 class="flex flex-wrap justify-between gap-x-4 px-5 py-3 text-sm"><span class="font-semibold">{{ $j->reverses_id ? 'Jurnal balik' : 'Jurnal' }}</span><span class="text-muted">{{ $j->number }}, {{ tanggal($j->date) }}</span></h2>
+                    <div class="table-wrap border-t border-line"><table class="table">
+                        <thead><tr><th>Akun</th><th class="num">Debit</th><th class="num">Kredit</th></tr></thead>
+                        <tbody>@foreach ($j->lines as $l)<tr><td style="padding-left: {{ $l->credit ? 2.5 : 1.25 }}rem">{{ $l->account->label() }}</td><td class="num">{{ $l->debit ? angka($l->debit) : '' }}</td><td class="num">{{ $l->credit ? angka($l->credit) : '' }}</td></tr>@endforeach</tbody>
+                    </table></div>
+                </section>
             @endforeach
-        </section>
-    @endif
+        </div>
 
-    <section class="card mt-5 p-4">
-        <h2 class="font-semibold">Lampiran</h2>
-        <ul class="mt-2 space-y-2 text-sm">
-            @forelse ($d->attachments as $a)
-                <li class="flex items-center justify-between gap-3"><a class="link min-w-0 truncate" target="_blank" href="{{ route('lampiran.show', $a->id) }}">{{ $a->name }}</a>
-                    @if ($manage)<x-delete :action="route('lampiran.destroy', $a->id)" confirm="Hapus lampiran ini?" />@endif</li>
-            @empty<li class="text-stone-500">Belum ada lampiran.</li>
-            @endforelse
-        </ul>
-        @if ($manage)
-            <form method="post" action="{{ route('dokumen.attach', [$slug, $d->id]) }}" enctype="multipart/form-data" class="mt-4 flex flex-wrap items-end gap-2">@csrf
-                <div><label class="label" for="file">Tambah lampiran</label><input id="file" name="file" type="file" required accept=".pdf,image/jpeg,image/png,image/webp" class="input"><p class="mt-1 text-xs text-stone-500">PDF atau foto, maksimal 10 MB.</p></div>
-                <button class="btn sm:mb-5">Unggah</button>
-            </form>
-        @endif
-    </section>
-
-    <section class="card mt-5 p-4">
-        <h2 class="font-semibold">Riwayat</h2>
-        <ul class="mt-2 space-y-1 text-sm">
-            @foreach ($history as $h)<li><span class="text-stone-500 tabular-nums">{{ $h->created_at->format('d/m/Y H:i') }}</span> {{ $h->user_name ?? 'Sistem' }}: {{ $h->action }}</li>@endforeach
-        </ul>
-    </section>
-
-    @if ($manage && ! $d->isDraft())
-        <details class="card mt-5 p-4">
-            <summary class="cursor-pointer font-semibold">Ubah keterangan</summary>
-            <form method="post" action="{{ route('dokumen.memo', [$slug, $d->id]) }}" class="mt-3 flex max-w-xl flex-wrap items-end gap-2">@csrf @method('PUT')
-                <x-input name="memo" label="Keterangan" :value="$d->memo" maxlength="500" />
-                <button class="btn">Simpan</button>
-            </form>
-        </details>
-    @endif
-    @if ($manage && $d->isPosted())
-        <details class="card mt-5 p-4" @if ($errors->has('reason')) open @endif>
-            <summary class="cursor-pointer font-semibold text-red-700">Batalkan dokumen ini</summary>
-            <form method="post" action="{{ route('dokumen.void', [$slug, $d->id]) }}" class="mt-3 max-w-xl space-y-3">@csrf
-                <p class="text-sm text-stone-600">Aplikasi membuat jurnal balik. Dokumen asli dan alasannya tetap tersimpan.</p>
-                <x-input name="reason" label="Alasan" required maxlength="500" minlength="3" />
-                <button class="btn btn-danger">Batalkan dokumen</button>
-            </form>
-        </details>
-    @elseif ($manage && $d->isDraft() && $d->attachments->isEmpty())
-        <div class="mt-5"><x-delete :action="route('dokumen.destroy', [$slug, $d->id])" confirm="Hapus draf ini?" /></div>
-    @endif
+        <div class="min-w-0 space-y-4">
+            <section class="card p-5">
+                <h2 class="card-title">Lampiran</h2>
+                <ul class="mt-2 space-y-1.5 text-sm">
+                    @forelse ($d->attachments as $a)
+                        <li class="flex items-center justify-between gap-2"><a class="flex min-w-0 items-center gap-2 hover:text-rose-700 hover:underline" target="_blank" href="{{ route('lampiran.show', $a->id) }}"><x-icon name="file" class="size-4 text-muted" /><span class="truncate">{{ $a->name }}</span></a>
+                            @if ($manage)<x-delete :action="route('lampiran.destroy', $a->id)" confirm="Hapus lampiran ini?" />@endif</li>
+                    @empty<li class="text-muted">Belum ada lampiran.</li>
+                    @endforelse
+                </ul>
+                @if ($manage)
+                    <form method="post" action="{{ route('dokumen.attach', [$slug, $d->id]) }}" enctype="multipart/form-data" class="mt-3">@csrf
+                        <label class="btn btn-sm has-focus-visible:outline-2 has-focus-visible:outline-rose-700"><x-icon name="plus" class="size-3.5" />Tambah lampiran<input name="file" type="file" required accept=".pdf,image/jpeg,image/png,image/webp" class="sr-only" onchange="this.files.length && this.form.requestSubmit()"></label>
+                        <p class="mt-1.5 text-xs text-muted">PDF atau foto, maksimal 10 MB.</p>
+                    </form>
+                @endif
+            </section>
+            <section class="card p-5">
+                <h2 class="card-title">Riwayat</h2>
+                <ol class="mt-3 space-y-3 border-l border-line pl-4 text-sm">
+                    @foreach ($history as $h)<li class="relative before:absolute before:top-1.5 before:-left-[1.28rem] before:size-2 before:rounded-full before:bg-stone-400"><span class="block">{{ ucfirst($h->action) }} oleh {{ $h->user_name ?? 'sistem' }}</span><span class="text-xs text-muted tabular-nums">{{ $h->created_at->format('d/m/Y H:i') }}</span></li>@endforeach
+                </ol>
+            </section>
+            @if ($manage && ! $d->isDraft())
+                <details class="card p-5">
+                    <summary class="card-title cursor-pointer">Ubah keterangan</summary>
+                    <form method="post" action="{{ route('dokumen.memo', [$slug, $d->id]) }}" class="mt-3 space-y-3">@csrf @method('PUT')
+                        <x-input name="memo" label="Keterangan" :value="$d->memo" maxlength="500" />
+                        <button class="btn">Simpan</button>
+                    </form>
+                </details>
+            @endif
+            @if ($manage && $d->isPosted())
+                <details class="card p-5" @if ($errors->has('reason')) open @endif>
+                    <summary class="card-title cursor-pointer text-red-700">Batalkan dokumen</summary>
+                    <form method="post" action="{{ route('dokumen.void', [$slug, $d->id]) }}" class="mt-3 space-y-3">@csrf
+                        <p class="text-sm text-muted">Aplikasi membuat jurnal balik. Dokumen asli dan alasannya tetap tersimpan.</p>
+                        <x-input name="reason" label="Alasan" required maxlength="500" minlength="3" />
+                        <button class="btn btn-danger">Batalkan dokumen</button>
+                    </form>
+                </details>
+            @elseif ($manage && $d->isDraft() && $d->attachments->isEmpty())
+                <x-delete :action="route('dokumen.destroy', [$slug, $d->id])" confirm="Hapus draf ini?" label="Hapus draf" />
+            @endif
+        </div>
+    </div>
 </x-layout>

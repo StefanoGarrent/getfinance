@@ -11,7 +11,7 @@
 <body class="flex min-h-screen items-center justify-center bg-cream p-4 text-black">
 <main class="card w-full max-w-sm p-6">
     <h1><img src="/logo.svg" alt="Get Finance" class="h-9"></h1>
-    <p class="mt-3 mb-6 text-sm text-stone-600">Masuk untuk melanjutkan</p>
+    <p class="mt-3 mb-6 text-sm text-muted">Masuk untuk melanjutkan</p>
     <form method="post" action="{{ route('login') }}" class="space-y-4">
         @csrf
         <x-input name="username" label="Username" required autocomplete="username" autocapitalize="none" autofocus />

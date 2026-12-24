@@ -1,5 +1,5 @@
 @php $mine = $user->exists ? $user->roles()->all() : []; @endphp
-<x-layout :title="$user->exists ? 'Edit pengguna' : 'Tambah pengguna'">
+<x-layout :title="$user->exists ? 'Edit pengguna' : 'Tambah pengguna'" width="max-w-3xl" :back="['Pengguna', route('users.index')]">
     <x-form :action="$user->exists ? route('users.update', $user->id) : route('users.store')" :method="$user->exists ? 'PUT' : 'POST'" :back="route('users.index')">
         <x-input name="name" label="Nama" :value="$user->name" required maxlength="200" />
         <x-input name="username" label="Username" :value="$user->username" required maxlength="50" autocapitalize="none" />

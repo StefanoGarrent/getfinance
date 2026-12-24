@@ -5,6 +5,9 @@
 
 @theme {
     --color-cream: #faf6ee;
+    --color-sand: #f3ecdf;
+    --color-line: #e8dfcf;
+    --color-muted: #6f675b;
     --color-rose-50: #fbeef2;
     --color-rose-600: #b4234f;
     --color-rose-700: #b4234f;
@@ -19,31 +22,47 @@
 
 @layer components {
     .card {
-        @apply rounded-xl border border-stone-200 bg-white;
+        @apply rounded-xl border border-line bg-white;
+    }
+    .card-title {
+        @apply text-sm font-semibold;
     }
     .btn {
-        @apply inline-flex cursor-pointer items-center justify-center rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium whitespace-nowrap text-stone-700 hover:bg-stone-50;
+        @apply inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3.5 text-sm font-medium whitespace-nowrap text-black hover:border-stone-400 hover:bg-stone-50;
     }
     .btn-primary {
-        @apply border-rose-700 bg-rose-700 text-white hover:bg-rose-800;
+        @apply border-rose-700 bg-rose-700 text-white hover:border-rose-800 hover:bg-rose-800;
     }
     .btn-danger {
-        @apply border-red-200 text-red-700 hover:bg-red-50;
+        @apply border-red-200 text-red-700 hover:border-red-300 hover:bg-red-50;
     }
     .btn-sm {
-        @apply px-2.5 py-1 text-xs;
+        @apply h-7 px-2.5 text-xs;
+    }
+    .btn-icon {
+        @apply inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted hover:bg-sand hover:text-black;
     }
     .input {
-        @apply block w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-base text-stone-900 sm:text-sm [&[readonly]]:bg-stone-100;
+        @apply block h-9 w-full rounded-lg border border-stone-300 bg-white px-3 text-base text-black placeholder:text-stone-400 hover:border-stone-400 sm:text-sm [&[readonly]]:bg-stone-100;
+    }
+    textarea.input {
+        @apply h-auto py-2;
+    }
+    input[type='file'].input {
+        @apply h-auto py-1.5;
+    }
+    select.input {
+        @apply appearance-none truncate bg-[length:1rem] bg-[position:right_0.6rem_center] bg-no-repeat pr-8;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%236f675b' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
     }
     .label {
-        @apply mb-1 block text-sm font-medium text-stone-700;
+        @apply mb-1.5 block text-sm font-medium text-black;
     }
     .link {
         @apply font-medium text-rose-700 hover:underline;
     }
     .badge {
-        @apply inline-block rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap;
+        @apply inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap;
     }
     .table-wrap {
         @apply overflow-x-auto;
@@ -52,21 +71,60 @@
         @apply w-full text-left text-sm;
     }
     .table th {
-        @apply border-b border-stone-200 px-4 py-2.5 text-xs font-medium whitespace-nowrap text-stone-500;
+        @apply border-b border-line bg-cream px-4 py-2 text-xs font-medium whitespace-nowrap text-muted;
     }
     .table td {
-        @apply border-b border-stone-100 px-4 py-3 align-top;
+        @apply border-b border-stone-100 px-4 py-2 align-top;
     }
     .table tbody tr:last-child td {
         @apply border-b-0;
     }
+    .table th:first-child,
+    .table td:first-child {
+        @apply pl-5;
+    }
+    .table th:last-child,
+    .table td:last-child {
+        @apply pr-5;
+    }
+    .table-hover tbody tr:hover td {
+        @apply bg-cream;
+    }
     .table tfoot td {
-        @apply border-t border-b-0 border-stone-200 font-semibold;
+        @apply border-t border-b-0 border-line font-semibold;
     }
     .table .num {
         @apply text-right whitespace-nowrap tabular-nums;
     }
+
+    /* Laporan: garis hanya di atas jumlah, seperti laporan keuangan cetak. */
+    .report td {
+        @apply border-b-0 py-1.5;
+    }
+    .report .head td {
+        @apply pt-5 font-semibold;
+    }
+    .report tbody tr.head:first-child td {
+        @apply pt-3;
+    }
+    .report .total td {
+        @apply font-semibold;
+    }
+    .report .total td.num {
+        @apply border-t border-stone-400;
+    }
+    .report .total + .total td.num {
+        @apply border-t-0;
+    }
+    .report tbody tr:last-child td,
+    .report tbody tr:last-child td.num {
+        @apply border-t-2! border-black! bg-cream py-2.5;
+    }
+
+    .report tbody tr:not(.head):not(.total):hover td {
+        @apply bg-cream;
+    }
     :focus-visible {
-        @apply outline-2 outline-offset-2 outline-rose-600;
+        @apply outline-2 outline-offset-1 outline-rose-700;
     }
 }

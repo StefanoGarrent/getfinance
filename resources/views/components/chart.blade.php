@@ -7,10 +7,10 @@
     $empty = $chart->every(fn ($c) => ! $c['pendapatan'] && ! $c['beban']);
 @endphp
 @if ($empty)
-    <p class="mt-2 text-sm text-stone-500">Belum ada transaksi.</p>
+    <p class="mt-2 text-sm text-muted">Belum ada transaksi.</p>
 @else
     <div class="mt-2 flex gap-4 text-sm">@foreach ($series as [$label, $color])<span class="flex items-center gap-1.5"><span class="size-3 rounded-sm" style="background: {{ $color }}"></span>{{ $label }}</span>@endforeach</div>
-    <div class="mt-4 flex gap-2 text-xs text-stone-500" aria-hidden="true">
+    <div class="mt-4 flex gap-2 text-xs text-muted" aria-hidden="true">
         <div class="relative h-48 w-14 shrink-0 text-right">@foreach ([1, .5, 0] as $y)<span class="absolute right-0 -translate-y-1/2" style="top: {{ 100 - $y * 100 }}%">{{ $short($top * $y) }}</span>@endforeach</div>
         <div class="min-w-0 grow">
             <div class="relative h-48">

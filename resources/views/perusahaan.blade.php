@@ -1,4 +1,4 @@
-<x-layout title="Perusahaan">
+<x-layout title="Perusahaan" width="max-w-3xl">
     <x-form :action="route('perusahaan')" method="PUT" :back="route('dashboard')">
         <x-input name="company_name" label="Nama perusahaan" :value="$company['company_name']" required maxlength="200" />
         <x-input name="company_npwp" label="NPWP" :value="$company['company_npwp']" maxlength="50" />

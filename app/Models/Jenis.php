@@ -36,7 +36,7 @@ enum Jenis: string
     {
         return match ($this) {
             self::Jurnal => 'Jurnal umum',
-            self::Kas => 'Penerimaan dan pembayaran',
+            self::Kas => 'Kas masuk dan keluar',
             self::Transfer => 'Transfer antar rekening',
             self::SaldoAwal => 'Saldo awal',
         };

@@ -1,4 +1,4 @@
-<x-layout title="Profil">
+<x-layout title="Profil" width="max-w-3xl">
     <div class="space-y-5">
         <x-form :action="route('profile')" method="PUT" :back="route('dashboard')" submit="Simpan nama">
             <x-input name="name" label="Nama" :value="$user->name" required maxlength="200" />

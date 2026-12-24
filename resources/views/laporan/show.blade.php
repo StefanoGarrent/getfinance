@@ -1,18 +1,29 @@
-@php $query = request()->query(); @endphp
-<x-layout :title="$report['judul']">
+@php
+    $query = request()->query();
+    $today = today()->toImmutable();
+    $presets = ['Bulan ini' => [$today->startOfMonth(), $today], 'Bulan lalu' => [$today->subMonthNoOverflow()->startOfMonth(), $today->subMonthNoOverflow()->endOfMonth()], 'Tahun ini' => [$today->startOfYear(), $today], 'Tahun lalu' => [$today->subYear()->startOfYear(), $today->subYear()->endOfYear()]];
+@endphp
+<x-layout :title="$report['judul']" :width="count($report['kolom']) > 3 ? 'max-w-6xl' : 'max-w-3xl'" :back="['Laporan keuangan', route('laporan.index')]">
     <x-slot:actions>
         <a href="{{ route('laporan.csv', [$name] + $query) }}" class="btn">Unduh CSV</a>
         <a href="{{ route('laporan.cetak', [$name] + $query) }}" target="_blank" class="btn">Cetak</a>
     </x-slot:actions>
-    <form method="get" class="mb-4 flex flex-wrap items-end gap-3">
-        @if ($accounts)<div class="w-full sm:w-72"><label class="label" for="account_id">Akun</label><x-account-select id="account_id" name="account_id" :accounts="$accounts" :value="$account->id" /></div>@endif
-        @if ($name !== 'neraca')<div class="grow sm:grow-0"><label class="label" for="from">Dari tanggal</label><input id="from" name="from" type="date" class="input" value="{{ $from->toDateString() }}"></div>@endif
-        <div class="grow sm:grow-0"><label class="label" for="to">{{ $name === 'neraca' ? 'Per tanggal' : 'Sampai tanggal' }}</label><input id="to" name="to" type="date" class="input" value="{{ $to->toDateString() }}"></div>
-        <button class="btn">Terapkan</button>
-    </form>
-    @if (($report['seimbang'] ?? true) === false)<p role="alert" class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">Laporan ini tidak seimbang. Hubungi pengelola aplikasi.</p>@endif
-    <div class="card">
-        <p class="border-b border-stone-200 px-4 py-3 text-sm text-stone-600">{{ $report['periode'] }}, dalam rupiah</p>
-        <div class="table-wrap"><x-report :$report /></div>
+    @if (($report['seimbang'] ?? true) === false)<x-notice tone="error" role="alert">Laporan ini tidak seimbang. Hubungi pengelola aplikasi.</x-notice>@endif
+    <div class="card overflow-hidden">
+        <form method="get" class="flex flex-wrap items-center gap-2.5 border-b border-line p-3">
+            @if ($accounts)<div class="w-full sm:w-64"><x-account-select name="account_id" :accounts="$accounts" :value="$account->id" aria-label="Akun" /></div>@endif
+            <div class="flex w-full items-center gap-2 sm:w-auto">
+                @if ($name !== 'neraca')
+                    <input name="from" type="date" class="input min-w-0 max-sm:px-2 sm:w-36" aria-label="Dari tanggal" value="{{ $from->toDateString() }}"><span class="text-sm text-muted">s.d.</span>
+                @else<span class="text-sm text-muted">Per</span>@endif
+                <input name="to" type="date" class="input min-w-0 max-sm:px-2 sm:w-36" aria-label="{{ $name === 'neraca' ? 'Per tanggal' : 'Sampai tanggal' }}" value="{{ $to->toDateString() }}">
+            </div>
+            <button class="btn">Terapkan</button>
+            <div class="flex flex-wrap gap-x-3 text-sm sm:ml-auto">
+                @foreach ($presets as $label => [$a, $b])<a href="{{ route('laporan', array_filter([$name, 'account_id' => $account?->id, 'from' => $a->toDateString(), 'to' => $b->toDateString()])) }}" class="py-1 {{ $to->isSameDay($b) && ($name === 'neraca' || $from->isSameDay($a)) ? 'font-medium text-rose-700' : 'text-muted hover:text-black' }}">{{ $label }}</a>@endforeach
+            </div>
+        </form>
+        <p class="px-5 py-2.5 text-sm text-muted">{{ $report['periode'] }}, dalam rupiah</p>
+        <div class="table-wrap border-t border-line"><x-report :$report /></div>
     </div>
 </x-layout>
