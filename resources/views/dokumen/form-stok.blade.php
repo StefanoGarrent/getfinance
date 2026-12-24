@@ -37,16 +37,8 @@
         <template x-for="(row, i) in rows" :key="row.key">
             <div class="mb-3 grid grid-cols-2 items-center gap-2 border-b border-line pb-3 sm:mb-2 sm:border-0 sm:pb-0 {{ $grid }}">
                 <div class="relative col-span-2 sm:col-span-1">
-                    <input class="input" type="text" autocomplete="off" role="combobox" aria-label="Barang" placeholder="Ketik kode atau nama" :aria-expanded="open === row.key" x-model="row.search"
-                           @focus="open = row.key; active = 0; $el.select()" @input="open = row.key; active = 0" @blur="leave(row)"
-                           @keydown.arrow-down.prevent="move(row, 1)" @keydown.arrow-up.prevent="move(row, -1)" @keydown.enter.prevent="enter(row)" @keydown.escape="open = null">
+                    <x-item-picker :empty="$items->isEmpty()" />
                     <input type="hidden" :name="`lines[${i}][item_id]`" :value="row.item_id">
-                    <ul x-show="open === row.key" x-cloak role="listbox" class="absolute z-20 mt-1 max-h-64 w-full min-w-64 overflow-y-auto rounded-xl border border-line bg-white p-1.5 text-sm shadow-lg">
-                        <template x-for="(item, n) in (open === row.key ? matches(row) : [])" :key="item.id">
-                            <li role="option" :data-active="n === active" :aria-selected="n === active" class="cursor-pointer rounded-lg px-2.5 py-1.5" :class="n === active && 'bg-cream'" @mouseenter="active = n" @mousedown.prevent="pick(row, item)" x-text="item.label"></li>
-                        </template>
-                        <li class="px-2.5 py-1.5 text-muted" x-show="open === row.key && !matches(row).length">{{ $items->isEmpty() ? 'Belum ada barang. Tambahkan dulu di menu Barang.' : 'Barang tidak ditemukan.' }}</li>
-                    </ul>
                 </div>
                 @unless ($priced)<p class="text-sm text-muted tabular-nums max-sm:col-span-2 sm:text-right"><span class="sm:hidden" x-show="stock(row)">Stok sekarang </span><span x-text="stock(row)"></span></p>@endunless
                 @unless ($count)
@@ -55,7 +47,7 @@
                 <div class="{{ $count ? 'max-sm:col-span-2' : '' }}"><input class="input text-right tabular-nums" type="text" inputmode="decimal" autocomplete="off" placeholder="{{ $count ? 'Dihitung' : 'Jumlah' }}" aria-label="Jumlah" x-init="$el.value = grouped(row.qty)" @input="type(row, 'qty', $event)"><input type="hidden" :name="`lines[${i}][qty]`" :value="row.qty"></div>
                 @if ($priced)
                     <div><input class="input text-right tabular-nums" type="text" inputmode="decimal" autocomplete="off" placeholder="{{ $opening ? 'Harga satuan' : 'HPP rata-rata' }}" aria-label="Harga satuan" x-init="$el.value = grouped(row.unit_cost)" @input="type(row, 'unit_cost', $event)"><input type="hidden" :name="`lines[${i}][unit_cost]`" :value="row.unit_cost"></div>
-                    <p class="text-right text-sm tabular-nums" x-text="subtotal(row) ? grouped(subtotal(row)) : ''"></p>
+                    <p class="text-right text-sm tabular-nums" x-text="value(row) ? grouped(value(row)) : ''"></p>
                 @endif
                 <button type="button" class="btn-icon max-sm:col-span-2 max-sm:w-auto max-sm:justify-self-start max-sm:px-2 max-sm:text-sm" @click="remove(i)" :aria-label="`Hapus baris ${i + 1}`"><x-icon name="x" class="size-4 max-sm:hidden" /><span class="sm:hidden">Hapus baris</span></button>
             </div>

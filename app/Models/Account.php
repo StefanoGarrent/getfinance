@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 class Account extends Model
@@ -81,7 +82,13 @@ class Account extends Model
             }
         }
 
-        return false;
+        foreach (['payments' => 'cash_account_id', 'refunds' => 'cash_account_id', 'invoice_lines' => 'account_id'] as $table => $column) {
+            if (DB::table($table)->where($column, $this->id)->exists()) {
+                return true;
+            }
+        }
+
+        return DB::table('payments')->where('discount_account_id', $this->id)->exists();
     }
 
     /** Akun yang boleh dipilih di dokumen biasa. */

@@ -2,9 +2,12 @@
 
 namespace App\Services;
 
+use App\Models\Account;
 use App\Models\Jenis;
 use App\Models\Setting;
+use App\Models\ShipmentLine;
 use App\Support\Kuantitas;
+use App\Support\Sisi;
 use Illuminate\Support\Facades\DB;
 
 /** Memastikan semua angka saling cocok. Dijalankan setiap malam dan di akhir tes. */
@@ -19,22 +22,55 @@ class Pemeriksaan
             ->map(fn ($r) => "Jurnal {$r->number} tidak seimbang: debit ".rupiah((int) $r->d).', kredit '.rupiah((int) $r->k).'.')->all();
 
         foreach (Jenis::cases() as $jenis) {
-            $tabel = (new ($jenis->model()))->getTable();
-            $jumlah = DB::table("$tabel as d")
+            $model = new ($jenis->model());
+            $jumlah = DB::table($model->getTable().' as d')->when($jenis->sisi(), fn ($q) => $q->where('d.kind', $model::kind()))
                 ->leftJoin('journals as j', fn ($q) => $q->on('j.source_id', '=', 'd.id')->where('j.source_type', $jenis->value))
                 ->groupBy('d.id', 'd.number', 'd.status')
                 ->selectRaw('d.id, d.number, d.status, COUNT(CASE WHEN j.id IS NOT NULL AND j.reverses_id IS NULL THEN 1 END) as asal, COUNT(j.reverses_id) as balik')->get();
             foreach ($jumlah as $r) {
                 $harus = ['draft' => [0, 0], 'posted' => [1, 0], 'void' => [1, 1]][$r->status];
-                // Dokumen stok tanpa nilai, misalnya pindah gudang, tidak punya jurnal.
-                $tanpaNilai = $jenis->berstok() && (int) $r->asal === 0 && $r->status !== 'draft';
+                // Dokumen tanpa nilai, misalnya pindah gudang dan pesanan, tidak punya jurnal.
+                $tanpaNilai = $jenis->jurnalOpsional() && (int) $r->asal === 0 && $r->status !== 'draft';
                 if (! $tanpaNilai && [(int) $r->asal, (int) $r->balik] !== $harus) {
                     $masalah[] = "{$jenis->nama()} ".($r->number ?? "draf #{$r->id}").' tidak punya jurnal yang sesuai statusnya.';
                 }
             }
         }
 
-        return [...$masalah, ...$this->stok()];
+        return [...$masalah, ...$this->stok(), ...$this->dagang()];
+    }
+
+    /** Sisa tagihan, uang muka, dan barang antara harus sama dengan akunnya. @return array<int, string> */
+    private function dagang(): array
+    {
+        $masalah = [];
+        $bandingkan = function (string $kunci, int $seharusnya) use (&$masalah) {
+            $akun = Account::system($kunci);
+            $saldo = app(Laporan::class)->saldoAkun($akun);
+            if ($saldo !== $seharusnya) {
+                $masalah[] = "{$akun->label()} di buku besar ".rupiah($saldo).', sedangkan rincian dokumennya '.rupiah($seharusnya).'.';
+            }
+        };
+        if (! Account::where('system_key', 'receivable')->exists()) {
+            return [];
+        }
+
+        foreach (Sisi::cases() as $sisi) {
+            $faktur = Sisa::tagihan($sisi)->get();
+            foreach ($faktur->filter(fn ($f) => $f->sisa < 0) as $f) {
+                $masalah[] = "Faktur {$f->number} dibayar melebihi nilainya.";
+            }
+            $saldo = Sisa::saldo($sisi);
+            foreach ($saldo->filter(fn ($s) => $s->sisa < 0) as $s) {
+                $masalah[] = "Saldo {$s->number} terpakai melebihi nilainya.";
+            }
+            $bandingkan($sisi->tagihan(), (int) $faktur->sum('sisa') - $saldo->where('jenis', 'trade_return')->sum('sisa'));
+            $bandingkan($sisi->uangMuka(), $saldo->where('jenis', 'payment')->sum('sisa'));
+            $baris = ShipmentLine::whereIn('shipment_id', DB::table('shipments')->where('kind', $sisi->value)->where('status', 'posted')->select('id'))->get();
+            $bandingkan($sisi->antara(), (int) $baris->chunk(1000)->sum(fn ($b) => Sisa::kiriman($b)->sum(fn ($s) => $s[1])));
+        }
+
+        return $masalah;
     }
 
     /** Kartu stok, posisi barang, isi gudang, dan buku besar harus sama. @return array<int, string> */

@@ -5,8 +5,10 @@ namespace Database\Seeders;
 use App\Models\Account;
 use App\Models\CashEntry;
 use App\Models\CashTransfer;
+use App\Models\Contact;
 use App\Models\Item;
 use App\Models\ItemCategory;
+use App\Models\Jenis;
 use App\Models\Journal;
 use App\Models\ManualJournal;
 use App\Models\OpeningEntry;
@@ -16,8 +18,10 @@ use App\Models\StockCount;
 use App\Models\StockTransfer;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\FormulirDokumen;
 use App\Services\ProsesDokumen;
 use Illuminate\Database\Seeder;
+use Illuminate\Http\Request;
 use RuntimeException;
 
 /** Data contoh setahun untuk percobaan di komputer sendiri. */
@@ -81,7 +85,48 @@ class DemoSeeder extends Seeder
         $proses->berlakukan($pindah, $user);
         $opname = StockCount::create($umum + ['date' => today(), 'memo' => 'Opname akhir tahun', 'warehouse_id' => $gudang->id]);
         $opname->lines()->create(['item_id' => $barang[1][0]->id, 'unit' => 'meter', 'factor' => 1, 'qty' => 344, 'base_qty' => 344]);
+        $this->dagang($user, $barang->pluck(0)->all());
         $draf = CashEntry::create($umum + ['direction' => 'out', 'date' => today(), 'party' => 'Bengkel Jaya', 'memo' => 'Servis kendaraan', 'cash_account_id' => $akun['1101'], 'total' => 850_000]);
         $draf->lines()->create(['account_id' => $akun['6107'], 'amount' => 850_000]);
+    }
+
+    /** Siklus jual dan beli contoh, lewat formulir yang sama dengan pengguna. */
+    private function dagang(User $user, array $barang): void
+    {
+        $jasa = Item::create(['code' => 'JSA-01', 'name' => 'Jasa pemasangan', 'kind' => 'service', 'unit' => 'titik', 'sell_price' => 75_000, 'category_id' => ItemCategory::value('id'), 'is_active' => true]);
+        $toko = Contact::create(['code' => 'PLG-001', 'name' => 'Toko Terang Jaya', 'is_customer' => true, 'phone' => '0812-0000-1111', 'address' => "Jl. Merdeka 10\nBandung", 'terms' => 30, 'is_active' => true]);
+        $proyek = Contact::create(['code' => 'PLG-002', 'name' => 'PT Bangun Sentosa', 'is_customer' => true, 'terms' => 14, 'is_active' => true]);
+        $pabrik = Contact::create(['code' => 'PMS-001', 'name' => 'CV Sumber Listrik', 'is_supplier' => true, 'terms' => 30, 'is_active' => true]);
+        $gudang = Warehouse::firstOrFail()->id;
+        $bank = Account::where('code', '1102')->value('id');
+        $formulir = app(FormulirDokumen::class);
+        $proses = app(ProsesDokumen::class);
+        $catat = function (Jenis $jenis, Contact $kontak, int $hariLalu, array $isi, bool $berlaku = true) use ($formulir, $proses, $user) {
+            $request = Request::create('/', 'POST', $isi + ['contact_id' => $kontak->id, 'date' => today()->subDays($hariLalu)->toDateString()]);
+            $d = $formulir->simpan($jenis, $request, $user);
+            $berlaku && $proses->berlakukan($d, $user);
+
+            return $d;
+        };
+        $l = fn (Item $i, string $qty, string $harga, array $lain = []) => ['item_id' => $i->id, 'qty' => $qty, 'price' => $harga] + $lain;
+        $dari = fn ($d, string $kunci) => $d->lines()->get()->map(fn ($b) => [$kunci => $b->id, 'qty' => $b->qty, 'price' => $b->price, 'discount' => $b->discount])->all();
+
+        $pb = $catat(Jenis::PesananBeli, $pabrik, 50, ['lines' => [$l($barang[0], '10', '660000', ['unit' => 'dus']), $l($barang[2], '50', '15500')]]);
+        $tb = $catat(Jenis::Penerimaan, $pabrik, 47, ['order_id' => $pb->id, 'warehouse_id' => $gudang, 'reference' => 'SJ-8812', 'lines' => $dari($pb, 'order_line_id')]);
+        $harga = $pb->lines()->pluck('price')->all();
+        $fb = $catat(Jenis::FakturBeli, $pabrik, 45, ['order_id' => $pb->id, 'reference' => 'INV/2210', 'lines' => array_map(fn ($b, $h) => ['price' => $h] + $b, $dari($tb, 'shipment_line_id'), $harga)]);
+        $catat(Jenis::Bayar, $pabrik, 20, ['cash_account_id' => $bank, 'amount' => 4_000_000, 'lines' => [['invoice_id' => $fb->id, 'amount' => 4_000_000]]]);
+
+        $lama = $catat(Jenis::FakturJual, $proyek, 40, ['warehouse_id' => $gudang, 'reference' => 'PO-771', 'lines' => [$l($barang[1], '120', '17500'), $l($jasa, '8', '75000')]]);
+        $catat(Jenis::TerimaBayar, $proyek, 30, ['cash_account_id' => $bank, 'amount' => 1_500_000, 'lines' => [['invoice_id' => $lama->id, 'amount' => 1_500_000]]]);
+        $pn = $catat(Jenis::Penawaran, $toko, 15, ['discount' => '5%', 'due_date' => today()->addDays(15)->toDateString(), 'lines' => [$l($barang[0], '3', '1050000', ['unit' => 'dus']), $l($barang[3], '40', '15000', ['discount' => '10%'])]]);
+        $pj = $catat(Jenis::PesananJual, $toko, 12, ['quote_id' => $pn->id, 'discount' => '5%', 'lines' => $pn->lines()->get()->map(fn ($b) => $b->only('item_id', 'unit', 'qty', 'price', 'discount'))->all()]);
+        $kirim = array_map(fn ($b, $q) => ['qty' => $q] + $b, $dari($pj, 'order_line_id'), ['2', '40']);
+        $sj = $catat(Jenis::Pengiriman, $toko, 8, ['order_id' => $pj->id, 'warehouse_id' => $gudang, 'lines' => $kirim]);
+        $harga = $pj->lines()->get(['price', 'discount']);
+        $fj = $catat(Jenis::FakturJual, $toko, 7, ['order_id' => $pj->id, 'discount' => '5%', 'lines' => array_map(fn ($b, $i) => ['price' => $harga[$i]->price, 'discount' => $harga[$i]->discount] + $b, $dari($sj, 'shipment_line_id'), [0, 1])]);
+        $catat(Jenis::TerimaBayar, $toko, 2, ['cash_account_id' => $bank, 'amount' => 3_000_000, 'lines' => [['invoice_id' => $fj->id, 'amount' => $fj->total]]]);
+        $catat(Jenis::FakturJual, $toko, 1, ['warehouse_id' => $gudang, 'lines' => [$l($barang[0], '6', '45000')]]);
+        $catat(Jenis::PesananJual, $proyek, 0, ['lines' => [$l($barang[1], '50', '17500')]], false);
     }
 }

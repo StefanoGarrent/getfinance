@@ -1,8 +1,9 @@
 <x-layout title="Dashboard">
     <div class="grid items-start gap-4 lg:grid-cols-2">
+        @foreach ($bills as $bill)<x-bills :$bill />@endforeach
         @if ($low->isNotEmpty())<x-low-stock :$low />
         @else<section class="card p-5"><h2 class="font-semibold">Stok menipis</h2><p class="mt-1 text-sm text-muted">Tidak ada barang di bawah stok minimum.</p></section>@endif
-        @can('kelola-barang')
+        @if (auth()->user()->canAny(['kelola-barang', 'kelola-pesanan-jual', 'kelola-pesanan-beli']))
             <section class="card overflow-hidden"><h2 class="border-b border-line px-5 py-3.5 font-semibold">Draf yang belum berlaku</h2>
                 <div class="divide-y divide-stone-100">
                     @forelse ($drafts as $d)
@@ -10,6 +11,6 @@
                     @empty<p class="px-5 py-4 text-sm text-muted">Tidak ada draf.</p>@endforelse
                 </div>
             </section>
-        @endcan
+        @endif
     </div>
 </x-layout>

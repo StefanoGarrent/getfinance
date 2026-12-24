@@ -16,7 +16,8 @@ class CariController extends Controller
         $hasil = $cari === '' ? collect() : collect(Jenis::cases())
             ->filter(fn (Jenis $j) => $request->user()->can($j->akses()[0]))
             ->flatMap(fn (Jenis $j) => $j->model()::where(fn ($q) => $q->where('number', 'like', $seperti)->orWhere('memo', 'like', $seperti)
-                ->when($j === Jenis::Kas, fn ($q) => $q->orWhere('party', 'like', $seperti)))->orderByDesc('date')->orderByDesc('id')->limit(25)->get())
+                ->when($j === Jenis::Kas, fn ($q) => $q->orWhere('party', 'like', $seperti))
+                ->when($j->sisi(), fn ($q) => $q->orWhereHas('contact', fn ($q) => $q->where('name', 'like', $seperti))))->orderByDesc('date')->orderByDesc('id')->limit(25)->get())
             ->sortByDesc('date')->take(50);
 
         return view('cari', ['documents' => $hasil, 'query' => $cari]);

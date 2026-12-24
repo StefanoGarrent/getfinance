@@ -4,6 +4,15 @@
     $doc = fn (string $slug) => [route('dokumen.index', $slug), request()->routeIs('dokumen.*') && request()->route('jenis') === $slug];
     $page = fn (string $route, string $pattern) => [route($route), request()->routeIs($pattern)];
     $menu = ['' => ['Dashboard' => $page('dashboard', 'dashboard')]];
+    foreach (['Penjualan' => ['lihat-penjualan', 'pelanggan', 'Pelanggan', [\App\Models\Jenis::Penawaran, \App\Models\Jenis::PesananJual, \App\Models\Jenis::Pengiriman, \App\Models\Jenis::FakturJual, \App\Models\Jenis::TerimaBayar, \App\Models\Jenis::ReturJual]],
+        'Pembelian' => ['lihat-pembelian', 'pemasok', 'Pemasok', [\App\Models\Jenis::PesananBeli, \App\Models\Jenis::Penerimaan, \App\Models\Jenis::FakturBeli, \App\Models\Jenis::Bayar, \App\Models\Jenis::ReturBeli]]] as $group => [$ability, $contact, $contactName, $kinds]) {
+        $items = [];
+        foreach ($kinds as $j) {
+            $items += $user->can($j->akses()[0]) ? [$j->nama() => $doc($j->slug())] : [];
+        }
+        $items += $user->can($ability) ? [$contactName => [route('kontak.index', $contact), request()->routeIs('kontak.*') && request()->route('jenis') === $contact]] : [];
+        $menu += $items ? [$group => $items] : [];
+    }
     if ($user->can('lihat-pembukuan')) {
         $menu['Kas dan bank'] = ['Kas masuk dan keluar' => $doc('kas'), 'Transfer antar rekening' => $doc('transfer')];
         $menu['Buku besar'] = ['Jurnal umum' => $doc('jurnal-umum'), 'Daftar akun' => $page('akun.index', 'akun.*'), 'Saldo awal' => $doc('saldo-awal'), 'Tutup periode' => $page('periode', 'periode')];
@@ -15,13 +24,14 @@
         }
         $stock['Gudang'] = $page('gudang.index', 'gudang.*');
         $stock += $user->can('kelola-pembukuan') ? ['Kategori barang' => $page('kategori.index', 'kategori.*')] : [];
-        $menu = array_slice($menu, 0, 1) + ['Persediaan' => $stock] + $menu;
+        $first = array_intersect_key($menu, array_flip(['', 'Penjualan', 'Pembelian']));
+        $menu = $first + ['Persediaan' => $stock] + $menu;
         $menu['Laporan'] = ['Laporan' => $page('laporan.index', 'laporan*')];
     }
     if ($user->can('kelola-pengguna')) {
         $menu['Pengaturan'] = ['Perusahaan' => $page('perusahaan', 'perusahaan'), 'Pengguna' => $page('users.index', 'users.*'), 'Log aktivitas' => $page('log', 'log')];
     }
-    $icons = ['Dashboard' => 'dashboard', 'Kas masuk dan keluar' => 'cash', 'Transfer antar rekening' => 'transfer', 'Jurnal umum' => 'journal', 'Daftar akun' => 'accounts', 'Saldo awal' => 'opening', 'Tutup periode' => 'lock', 'Laporan' => 'report', 'Barang' => 'box', 'Gudang' => 'warehouse', 'Kategori barang' => 'tag', 'Pindah gudang' => 'truck', 'Penyesuaian stok' => 'adjust', 'Stok opname' => 'count', 'Stok awal' => 'opening', 'Perusahaan' => 'company', 'Pengguna' => 'users', 'Log aktivitas' => 'log'];
+    $icons = ['Dashboard' => 'dashboard', 'Kas masuk dan keluar' => 'cash', 'Transfer antar rekening' => 'transfer', 'Jurnal umum' => 'journal', 'Daftar akun' => 'accounts', 'Saldo awal' => 'opening', 'Tutup periode' => 'lock', 'Laporan' => 'report', 'Penawaran' => 'journal', 'Pesanan penjualan' => 'count', 'Pengiriman barang' => 'truck', 'Faktur penjualan' => 'invoice', 'Penerimaan pembayaran' => 'cash', 'Retur penjualan' => 'back', 'Pelanggan' => 'users', 'Pesanan pembelian' => 'count', 'Penerimaan barang' => 'box', 'Faktur pembelian' => 'invoice', 'Pembayaran ke pemasok' => 'cash', 'Retur pembelian' => 'back', 'Pemasok' => 'users', 'Barang' => 'box', 'Gudang' => 'warehouse', 'Kategori barang' => 'tag', 'Pindah gudang' => 'truck', 'Penyesuaian stok' => 'adjust', 'Stok opname' => 'count', 'Stok awal' => 'opening', 'Perusahaan' => 'company', 'Pengguna' => 'users', 'Log aktivitas' => 'log'];
 @endphp
 <!DOCTYPE html>
 <html lang="id">
@@ -67,20 +77,25 @@
                 <x-icon name="search" class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
                 <input name="q" type="search" class="input pl-9" value="{{ request()->routeIs('cari') && is_string(request('q')) ? request('q') : '' }}" placeholder="Cari dokumen" aria-label="Cari nomor, pihak, atau keterangan">
             </form>
-            @can('kelola-barang')
+            @if ($user->can('kelola-barang') || $user->can('kelola-pesanan-jual') || $user->can('kelola-pesanan-beli'))
                 <div class="relative ml-auto" x-data="{ create: false }" @click.outside="create = false" @keydown.escape="create = false">
                     <button type="button" class="btn" @click="create = !create" :aria-expanded="create"><x-icon name="plus" class="size-4" />Buat baru</button>
                     <div x-show="create" x-cloak class="absolute right-0 z-20 mt-1.5 w-60 rounded-xl border border-line bg-white p-1.5 text-sm shadow-lg">
                         @php
-                            $create = $user->can('kelola-pembukuan') ? ['Penerimaan uang' => ['cash', ['kas', 'arah' => 'in']], 'Pembayaran uang' => ['cash', ['kas', 'arah' => 'out']], 'Transfer antar rekening' => ['transfer', ['transfer']], 'Jurnal umum' => ['journal', ['jurnal-umum']]] : [];
-                            $create += ['Pindah gudang' => ['truck', ['pindah-gudang']], 'Penambahan stok' => ['adjust', ['penyesuaian-stok', 'arah' => 'in']], 'Pengurangan stok' => ['adjust', ['penyesuaian-stok', 'arah' => 'out']], 'Stok opname' => ['count', ['stok-opname']]];
+                            $create = array_filter([
+                                'Penawaran' => ['journal', ['penawaran'], 'kelola-pesanan-jual'], 'Pesanan penjualan' => ['count', ['pesanan-jual'], 'kelola-pesanan-jual'],
+                                'Faktur penjualan' => ['invoice', ['faktur-jual'], 'kelola-pembukuan'], 'Penerimaan pembayaran' => ['cash', ['terima-pembayaran'], 'kelola-pembukuan'],
+                                'Pesanan pembelian' => ['count', ['pesanan-beli'], 'kelola-pesanan-beli'], 'Faktur pembelian' => ['invoice', ['faktur-beli'], 'kelola-pembukuan'], 'Pembayaran ke pemasok' => ['cash', ['pembayaran'], 'kelola-pembukuan'],
+                                'Pengiriman barang' => ['truck', ['pengiriman'], 'kelola-barang'], 'Penerimaan barang' => ['box', ['penerimaan-barang'], 'kelola-barang'],
+                                'Uang masuk lain' => ['cash', ['kas', 'arah' => 'in'], 'kelola-pembukuan'], 'Uang keluar lain' => ['cash', ['kas', 'arah' => 'out'], 'kelola-pembukuan'],
+                            ], fn ($c) => $user->can($c[2]));
                         @endphp
                         @foreach ($create as $label => [$icon, $to])
                             <a href="{{ route('dokumen.create', $to) }}" class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 hover:bg-cream"><x-icon :name="$icon" class="size-4.5 text-muted" />{{ $label }}</a>
                         @endforeach
                     </div>
                 </div>
-            @endcan
+            @endif
         @endcan
     </header>
     <main class="px-4 py-6 lg:px-8">

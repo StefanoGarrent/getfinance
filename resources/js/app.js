@@ -67,8 +67,8 @@ Alpine.data('lines', (rows, columns, minimum = 1) => ({
     money(value) { return (value < 0 ? '-' : '') + 'Rp ' + grouped(Math.abs(value)); },
 }));
 
-/** Baris barang di dokumen stok, dengan pencarian barang. */
-Alpine.data('itemLines', ({ rows, items, levels, warehouse, count }) => ({
+/** Baris barang dengan pencarian barang. Dipakai dokumen stok dan jual beli. */
+const itemRows = ({ rows, items, levels = {}, warehouse, extra = () => ({}) }) => ({
     rows: [],
     warehouse: String(warehouse ?? ''),
     open: null,
@@ -81,7 +81,7 @@ Alpine.data('itemLines', ({ rows, items, levels, warehouse, count }) => ({
     blank(row = {}) {
         const item = this.byId[String(row.item_id ?? '')];
         const plain = (value) => (value === null || value === undefined || value === '' ? '' : String(value).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, ''));
-        return { key: Math.random(), item_id: item ? String(item.id) : '', search: item?.label ?? '', unit: row.unit || item?.unit || '', qty: plain(row.qty), unit_cost: plain(row.unit_cost) };
+        return { key: Math.random(), item_id: item ? String(item.id) : '', search: item?.label ?? '', unit: row.unit || item?.unit || '', qty: plain(row.qty), unit_cost: plain(row.unit_cost), ...extra(row, plain) };
     },
     add() { this.rows.push(this.blank()); },
     remove(index) {
@@ -97,6 +97,7 @@ Alpine.data('itemLines', ({ rows, items, levels, warehouse, count }) => ({
         row.item_id = String(item.id);
         row.search = item.label;
         row.unit = item.unit;
+        if ('price' in row) row.price = this.suggest(row);
         this.open = null;
     },
     move(row, step) {
@@ -128,11 +129,75 @@ Alpine.data('itemLines', ({ rows, items, levels, warehouse, count }) => ({
         if (!this.rows.length) this.add();
     },
     type(row, column, event) { row[column] = formatInput(event.target, 4, event); },
-    subtotal(row) { return Math.round(Number(row.qty || 0) * Number(row.unit_cost || 0)); },
-    total() { return this.rows.reduce((sum, row) => sum + this.subtotal(row), 0); },
+    value(row) { return Math.round(Number(row.qty || 0) * Number(row.unit_cost || 0)); },
+    total() { return this.rows.reduce((sum, row) => sum + this.value(row), 0); },
     grouped,
-    count,
+});
+
+Alpine.data('itemLines', (config) => itemRows(config));
+
+/** "10%" atau "5.000" menjadi potongan rupiah. */
+function discountOf(text, from) {
+    text = String(text ?? '').replace(/\s/g, '');
+    if (!text) return 0;
+    if (text.endsWith('%')) return Math.min(from, Math.round(from * Number(text.slice(0, -1).replace(',', '.')) / 100) || 0);
+    return Math.min(from, Number(digits(text)) || 0);
+}
+
+/** Baris pesanan, pengiriman, dan faktur. Baris dari dokumen asal terkunci barang dan satuannya. */
+Alpine.data('tradeLines', (config) => {
+    const base = itemRows({
+        ...config,
+        extra: (row, plain) => ({
+            order_line_id: row.order_line_id ?? '', shipment_line_id: row.shipment_line_id ?? '', account_id: String(row.account_id ?? ''),
+            kind: row.account_id ? 'account' : 'item', locked: !!row.locked, goods: !!row.goods, label: row.label ?? '', max: plain(row.max),
+            source_line: row.invoice_line_id || row.shipment_line_id || '', description: row.description ?? '', describe: !!row.description, price: plain(row.price), discount: row.discount ? showDiscount(row.discount) : '',
+        }),
+    });
+    return {
+        ...base,
+        discount: config.discount ? showDiscount(config.discount) : '',
+        suggest(row) {
+            const item = this.byId[row.item_id];
+            const price = Number(item?.price || 0) * (item?.factors?.[row.unit] ?? 1);
+            return price ? String(Math.round(price * 10000) / 10000) : '';
+        },
+        unitChanged(row) { row.price = this.suggest(row) || row.price; },
+        addAccount() { this.rows.push(this.blank({ account_id: ' ', qty: '1' })); this.rows.at(-1).account_id = ''; this.rows.at(-1).describe = true; },
+        amount(row) {
+            const gross = Math.round(Number(row.qty || 0) * Number(row.price || 0));
+            return gross - discountOf(row.discount, gross);
+        },
+        subtotal() { return this.rows.reduce((sum, row) => sum + this.amount(row), 0); },
+        cut() { return discountOf(this.discount, this.subtotal()); },
+        needsWarehouse() { return this.rows.some((row) => !row.shipment_line_id && row.kind === 'item' && (row.locked ? row.goods : this.byId[row.item_id]?.goods)); },
+    };
+});
+const showDiscount = (text) => (String(text).endsWith('%') ? String(text).replace('.', ',') : grouped(text));
+
+/** Pembayaran: uang dibagi ke faktur, sisanya menjadi uang muka. */
+Alpine.data('allocation', ({ amount, rows, spread }) => ({
+    amount: digits(amount),
+    rows: rows.map((row) => ({ ...row, amount: digits(row.amount), discount: digits(row.discount) })),
+    type(event) {
+        this.amount = formatInput(event.target);
+        if (spread) this.fill();
+    },
+    put(row, column, event) { row[column] = formatInput(event.target); },
+    fill() {
+        let left = Number(this.amount || 0);
+        this.rows.forEach((row) => {
+            const part = Math.max(0, Math.min(left, row.due - Number(row.discount || 0)));
+            row.amount = part ? String(part) : '';
+            left -= part;
+        });
+    },
+    used() { return this.rows.reduce((sum, row) => sum + Number(row.amount || 0), 0); },
+    rest() { return Number(this.amount || 0) - this.used(); },
+    money(value) { return (value < 0 ? '-' : '') + 'Rp ' + (grouped(Math.abs(value)) || 0); },
+    grouped,
 }));
+
 
 /** Kelompok menu yang bisa dilipat. Kelompok halaman yang sedang dibuka selalu tampil. */
 Alpine.data('menuGroup', (name, here) => ({

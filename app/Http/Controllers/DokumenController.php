@@ -7,13 +7,16 @@ use App\Models\ActivityLog;
 use App\Models\Jenis;
 use App\Models\Setting;
 use App\Services\Csv;
+use App\Services\FormulirDagang;
 use App\Services\FormulirDokumen;
 use App\Services\Laporan;
 use App\Services\ProsesDokumen;
+use App\Services\Sisa;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -23,11 +26,16 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /** Halaman yang sama untuk semua jenis dokumen. */
 class DokumenController extends Controller
 {
-    public function __construct(private FormulirDokumen $formulir, private ProsesDokumen $proses) {}
+    public function __construct(private FormulirDokumen $formulir, private FormulirDagang $dagang, private ProsesDokumen $proses) {}
 
     public function index(Request $request, string $slug, Laporan $laporan): View
     {
         $jenis = $this->jenis($slug, 'lihat');
+        if ($jenis->sisi()) {
+            $daftar = $this->daftar($request, $jenis)->paginate(25)->withQueryString();
+
+            return view('dokumen.index-dagang', ['jenis' => $jenis, 'documents' => $daftar] + $this->keadaan($jenis, $daftar->getCollection()));
+        }
 
         return view('dokumen.index', [
             'jenis' => $jenis,
@@ -39,6 +47,9 @@ class DokumenController extends Controller
     public function csv(Request $request, string $slug, Csv $csv): StreamedResponse
     {
         $jenis = $this->jenis($slug, 'lihat');
+        if ($jenis->sisi()) {
+            return $this->csvDagang($request, $jenis, $csv);
+        }
         $rekening = match ($jenis) {
             Jenis::Kas => [['Jenis', 'Rekening', 'Pihak'], fn ($d) => [$d->masuk() ? 'Penerimaan' : 'Pembayaran', $d->cashAccount->label(), $d->party]],
             Jenis::PindahGudang => [['Dari', 'Ke'], fn ($d) => [$d->fromWarehouse->name, $d->toWarehouse->name]],
@@ -51,6 +62,50 @@ class DokumenController extends Controller
             ->map(fn ($d) => [$d->date->format('d/m/Y'), $d->number ?? 'Draf', ...$rekening[1]($d), $d->memo, $d->statusName(), $jenis->berstok() ? $d->ringkas() : $d->nilai()]));
     }
 
+    private function csvDagang(Request $request, Jenis $jenis, Csv $csv): StreamedResponse
+    {
+        $faktur = $jenis->tahap() === 'faktur';
+        $berharga = $jenis->tahap() !== 'kirim';
+
+        return $csv->download($jenis->slug(), ['Tanggal', 'Nomor', $jenis->sisi()->kontak(), 'Keterangan', 'Status', ...($berharga ? ['Jumlah'] : ['Isi']), ...($faktur ? ['Jatuh tempo', 'Sisa'] : [])], (function () use ($request, $jenis, $faktur, $berharga) {
+            foreach ($this->daftar($request, $jenis)->lazy(300)->chunk(300) as $potongan) {
+                $sisa = $faktur ? Sisa::faktur($potongan->pluck('id')->all()) : [];
+                foreach ($potongan as $d) {
+                    yield [$d->date->format('d/m/Y'), $d->number ?? 'Draf', $d->contact->name, $d->memo, $d->statusName(), $berharga ? $d->nilai() : $d->ringkas(), ...($faktur ? [$d->due_date->format('d/m/Y'), $sisa[$d->id] ?? null] : [])];
+                }
+            }
+        })());
+    }
+
+    /** Sisa tagihan faktur, atau keadaan pesanan, untuk satu halaman daftar. */
+    private function keadaan(Jenis $jenis, Collection $dokumen): array
+    {
+        if ($jenis->tahap() === 'faktur') {
+            return ['due' => Sisa::faktur($dokumen->pluck('id')->all()), 'states' => []];
+        }
+        if ($jenis->tahap() !== 'pesanan' || $jenis === Jenis::Penawaran) {
+            return ['due' => [], 'states' => []];
+        }
+        $dokumen->load('lines');
+        $sisa = Sisa::pesanan($dokumen->flatMap->lines);
+
+        return ['due' => [], 'states' => $dokumen->mapWithKeys(fn ($d) => [$d->id => $d->keadaan($sisa)])->all()];
+    }
+
+    /** Pesanan yang bersisa boleh ditutup, supaya tidak lagi ditawarkan untuk dikirim atau difakturkan. */
+    public function close(string $slug, int $id): RedirectResponse
+    {
+        $jenis = $this->jenis($slug, 'berlakukan');
+        abort_unless($jenis->tahap() === 'pesanan' && $jenis !== Jenis::Penawaran, 404);
+        DB::transaction(function () use ($jenis, $id) {
+            $pesanan = $jenis->model()::lockForUpdate()->findOrFail($id);
+            abort_unless($pesanan->isPosted(), 404);
+            $pesanan->update(['closed_at' => $pesanan->closed_at ? null : now()]);
+        });
+
+        return back()->with('success', 'Pesanan diperbarui.');
+    }
+
     private function daftar(Request $request, Jenis $jenis): Builder
     {
         $status = $this->teks($request, 'status');
@@ -58,6 +113,7 @@ class DokumenController extends Controller
         $dari = $this->tanggal($request, 'from');
         $sampai = $this->tanggal($request, 'to');
         $arah = $this->teks($request, 'arah');
+        $bayar = $this->teks($request, 'bayar');
         $berbaris = in_array($jenis, [Jenis::Jurnal, Jenis::SaldoAwal], true);
 
         return $jenis->model()::query()
@@ -68,8 +124,12 @@ class DokumenController extends Controller
             ->when($cari !== '', function ($q) use ($cari, $jenis) {
                 $seperti = '%'.addcslashes($cari, '%_\\').'%';
                 $q->where(fn ($q) => $q->where('number', 'like', $seperti)->orWhere('memo', 'like', $seperti)
-                    ->when($jenis === Jenis::Kas, fn ($q) => $q->orWhere('party', 'like', $seperti)));
+                    ->when($jenis === Jenis::Kas, fn ($q) => $q->orWhere('party', 'like', $seperti))
+                    ->when($jenis->sisi(), fn ($q) => $q->orWhereHas('contact', fn ($q) => $q->where('name', 'like', $seperti))));
             })
+            ->when($jenis->sisi(), fn ($q) => $q->with('contact')->when($jenis->tahap() === 'kirim', fn ($q) => $q->withCount('lines')))
+            ->when($jenis->tahap() === 'faktur' && in_array($bayar, ['belum', 'lewat'], true), fn ($q) => $q->whereIn('id', DB::query()->fromSub(Sisa::tagihan($jenis->sisi()), 't')->where('sisa', '>', 0)
+                ->when($bayar === 'lewat', fn ($q) => $q->where('due_date', '<', today()->toDateString()))->select('id')))
             ->when($berbaris, fn ($q) => $q->withSum('lines', 'debit')->withSum('lines', 'credit'))
             ->when($jenis === Jenis::Kas, fn ($q) => $q->with('cashAccount'))
             ->when($jenis === Jenis::Transfer, fn ($q) => $q->with('from', 'to'))
@@ -80,6 +140,9 @@ class DokumenController extends Controller
     public function create(Request $request, string $slug): View
     {
         $jenis = $this->jenis($slug, 'kelola');
+        if ($jenis->sisi()) {
+            return $this->formDagang($jenis, ...$this->dagang->awal($jenis, $request));
+        }
         $dokumen = new ($jenis->model())(['date' => today()->toDateString(), 'status' => 'draft']);
         if (in_array($jenis, [Jenis::Kas, Jenis::Penyesuaian], true)) {
             $dokumen->direction = $this->teks($request, 'arah') === 'in' ? 'in' : 'out';
@@ -208,8 +271,25 @@ class DokumenController extends Controller
             ->with('warning', $minus->isEmpty() ? null : 'Saldo rekening menjadi minus: '.$minus->join(', ').'.');
     }
 
+    private function formDagang(Jenis $jenis, Model $dokumen, array $baris): View
+    {
+        $baris = is_array(old('lines')) ? old('lines') : $baris;
+        foreach (['contact_id', 'invoice_id', 'shipment_id', 'order_id', 'quote_id'] as $kolom) {
+            if (is_numeric(old($kolom)) && $dokumen->$kolom === null) {
+                $dokumen->$kolom = (int) old($kolom);
+            }
+        }
+
+        return view('dokumen.form-dagang', ['jenis' => $jenis, 'document' => $dokumen, 'materials' => $dokumen->exists || $baris !== [] ? collect() : $this->dagang->bahan($jenis)]
+            + $this->dagang->pilihan($jenis, $dokumen, $baris, auth()->user()));
+    }
+
     private function form(Jenis $jenis, Model $dokumen): View
     {
+        if ($jenis->sisi()) {
+            return $this->formDagang($jenis, $dokumen, $dokumen->lines()->get()->map(fn ($l) => $l->attributesToArray())->all());
+        }
+
         return view('dokumen.form', ['jenis' => $jenis, 'document' => $dokumen, 'lines' => $dokumen->exists && method_exists($dokumen, 'lines') ? $dokumen->lines()->get() : collect()]
             + $this->formulir->pilihan($jenis));
     }
@@ -235,7 +315,16 @@ class DokumenController extends Controller
             Jenis::PindahGudang => ['fromWarehouse', 'toWarehouse', 'lines.item'],
             Jenis::Penyesuaian => ['warehouse', 'account', 'lines.item'],
             Jenis::StokAwal, Jenis::Opname => ['warehouse', 'lines.item'],
-            default => ['lines.account'],
+            Jenis::Jurnal, Jenis::SaldoAwal => ['lines.account'],
+            default => ['contact', ...match ($jenis->tahap()) {
+                'pesanan' => ['lines.item'],
+                'kirim' => ['lines.item', 'warehouse'],
+                'faktur' => ['lines.item', 'lines.account', 'warehouse'],
+                'retur' => ['lines.item', 'warehouse'],
+                'bayar' => ['lines', 'cashAccount', 'discountAccount'],
+                'saldo' => ['lines', 'invoice'],
+                'kembali' => ['lines', 'cashAccount'],
+            }],
         }))->findOrFail($id);
     }
 }

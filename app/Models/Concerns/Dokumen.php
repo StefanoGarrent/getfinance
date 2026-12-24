@@ -53,12 +53,12 @@ trait Dokumen
 
     public function journals(): HasMany
     {
-        return $this->hasMany(Journal::class, 'source_id')->where('source_type', self::jenis()->value)->orderBy('id');
+        return $this->hasMany(Journal::class, 'source_id')->where('source_type', static::jenis()->value)->orderBy('id');
     }
 
     public function attachments(): HasMany
     {
-        return $this->hasMany(Attachment::class, 'document_id')->where('document_type', self::jenis()->value)->orderBy('id');
+        return $this->hasMany(Attachment::class, 'document_id')->where('document_type', static::jenis()->value)->orderBy('id');
     }
 
     public function creator(): BelongsTo
@@ -78,7 +78,7 @@ trait Dokumen
 
     public function namaLog(): string
     {
-        return self::jenis()->nama().' '.($this->number ?? 'draf #'.$this->id);
+        return static::jenis()->nama().' '.($this->number ?? 'draf #'.$this->id);
     }
 
     /** Isi kolom jumlah di daftar. */

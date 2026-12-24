@@ -29,6 +29,7 @@
             </dl>
         </section>
     </div>
+    <div class="mt-4 grid items-start gap-4 md:grid-cols-2">@foreach ($bills as $bill)<x-bills :$bill />@endforeach</div>
     <div class="mt-4 grid items-start gap-4 lg:grid-cols-3">
         <section class="card p-5 lg:col-span-2"><h2 class="font-semibold">Pendapatan dan beban 12 bulan terakhir</h2><x-chart :$chart /></section>
         <div class="space-y-4">

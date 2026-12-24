@@ -6,6 +6,7 @@ use App\Models\ActivityLog;
 use App\Models\Journal;
 use App\Models\Setting;
 use App\Models\StockMove;
+use App\Services\MulaiResmi;
 use App\Services\Pembukuan;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -17,7 +18,17 @@ class PerusahaanController extends Controller
 {
     public function edit(): View
     {
-        return view('perusahaan', ['company' => Setting::company(), 'startDate' => Setting::startDate(), 'locked' => $this->sudahAdaTransaksi()]);
+        return view('perusahaan', ['company' => Setting::company(), 'startDate' => Setting::startDate(), 'locked' => $this->sudahAdaTransaksi(), 'official' => MulaiResmi::sudah()]);
+    }
+
+    /** Sekali saja, dengan konfirmasi tertulis. */
+    public function mulaiResmi(Request $request, MulaiResmi $mulai): RedirectResponse
+    {
+        abort_if(MulaiResmi::sudah(), 404);
+        $request->validate(['confirm' => 'required|in:MULAI RESMI'], ['confirm.in' => 'Ketik MULAI RESMI persis seperti contoh.']);
+        $mulai->jalankan();
+
+        return redirect()->route('perusahaan')->with('success', 'Pembukuan resmi dimulai. Transaksi percobaan sudah dikosongkan. Periksa tanggal mulai, lalu isi saldo awal.');
     }
 
     private function sudahAdaTransaksi(): bool

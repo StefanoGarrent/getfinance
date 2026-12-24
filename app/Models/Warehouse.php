@@ -34,6 +34,9 @@ class Warehouse extends Model
             || OpeningStock::where('warehouse_id', $this->id)->exists()
             || StockAdjustment::where('warehouse_id', $this->id)->exists()
             || StockCount::where('warehouse_id', $this->id)->exists()
+            || DB::table('shipments')->where('warehouse_id', $this->id)->exists()
+            || DB::table('invoices')->where('warehouse_id', $this->id)->exists()
+            || DB::table('trade_returns')->where('warehouse_id', $this->id)->exists()
             || StockTransfer::where('from_warehouse_id', $this->id)->orWhere('to_warehouse_id', $this->id)->exists();
     }
 }

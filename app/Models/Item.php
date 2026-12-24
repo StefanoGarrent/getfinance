@@ -61,7 +61,8 @@ class Item extends Model
 
     public function isUsed(): bool
     {
-        foreach ([StockMove::class, OpeningStockLine::class, StockTransferLine::class, StockAdjustmentLine::class, StockCountLine::class] as $model) {
+        foreach ([StockMove::class, OpeningStockLine::class, StockTransferLine::class, StockAdjustmentLine::class, StockCountLine::class,
+            OrderLine::class, ShipmentLine::class, InvoiceLine::class] as $model) {
             if ($model::where('item_id', $this->id)->exists()) {
                 return true;
             }

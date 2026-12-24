@@ -3,12 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Models\Account;
+use App\Models\Contact;
 use App\Models\Item;
 use App\Models\Setting;
 use App\Models\Warehouse;
 use App\Services\Csv;
 use App\Services\Laporan;
+use App\Services\LaporanDagang;
 use App\Services\LaporanStok;
+use App\Support\Sisi;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
@@ -25,17 +28,30 @@ class LaporanController extends Controller
         'neraca-saldo' => ['Neraca saldo', 'Saldo awal, mutasi, dan saldo akhir semua akun.', 'lihat-pembukuan', []],
         'buku-besar' => ['Buku besar', 'Rincian transaksi satu akun, termasuk mutasi kas dan bank.', 'lihat-pembukuan', ['akun']],
         'jurnal' => ['Jurnal', 'Semua jurnal menurut tanggal.', 'lihat-pembukuan', []],
+        'umur-piutang' => ['Umur piutang', 'Tagihan pelanggan yang belum lunas menurut lama lewat jatuh tempo.', 'lihat-penjualan', ['per']],
+        'kartu-piutang' => ['Kartu piutang', 'Faktur, pembayaran, dan retur satu pelanggan.', 'lihat-penjualan', ['pelanggan']],
+        'penjualan-pelanggan' => ['Penjualan per pelanggan', 'Penjualan dan retur setiap pelanggan.', 'lihat-penjualan', []],
+        'penjualan-barang' => ['Penjualan per barang', 'Jumlah dan nilai terjual setiap barang.', 'lihat-penjualan', []],
+        'umur-utang' => ['Umur utang', 'Tagihan pemasok yang belum dibayar menurut lama lewat jatuh tempo.', 'lihat-pembelian', ['per']],
+        'kartu-utang' => ['Kartu utang', 'Faktur, pembayaran, dan retur satu pemasok.', 'lihat-pembelian', ['pemasok']],
+        'pembelian-pemasok' => ['Pembelian per pemasok', 'Pembelian dan retur setiap pemasok.', 'lihat-pembelian', []],
+        'pembelian-barang' => ['Pembelian per barang', 'Jumlah dan nilai pembelian setiap barang.', 'lihat-pembelian', []],
         'kartu-stok' => ['Kartu stok', 'Barang masuk, keluar, dan sisanya, satu per satu.', 'lihat-stok', ['barang', 'gudang']],
         'stok-gudang' => ['Stok per gudang', 'Jumlah setiap barang di setiap gudang.', 'lihat-stok', ['per']],
         'nilai-persediaan' => ['Nilai persediaan', 'Jumlah, HPP rata-rata, dan nilai setiap barang.', 'lihat-hpp', ['per', 'gudang']],
     ];
 
-    public function __construct(private Laporan $laporan, private LaporanStok $stok) {}
+    public function __construct(private Laporan $laporan, private LaporanStok $stok, private LaporanDagang $dagang) {}
 
     public function index(Request $request): View
     {
         return view('laporan.index', ['groups' => collect(self::DAFTAR)->filter(fn ($l) => $request->user()->can($l[2]))
-            ->groupBy(fn ($l, $nama) => in_array($nama, ['kartu-stok', 'stok-gudang', 'nilai-persediaan'], true) ? 'Persediaan' : 'Keuangan', preserveKeys: true)]);
+            ->groupBy(fn ($l, $nama) => match (true) {
+                in_array($nama, ['kartu-stok', 'stok-gudang', 'nilai-persediaan'], true) => 'Persediaan',
+                $l[2] === 'lihat-penjualan' => 'Penjualan dan piutang',
+                $l[2] === 'lihat-pembelian' => 'Pembelian dan utang',
+                default => 'Keuangan',
+            }, preserveKeys: true)]);
     }
 
     public function show(Request $request, string $nama): View
@@ -78,6 +94,11 @@ class LaporanController extends Controller
         [$akunSemua, $akun] = $pilih('akun', 'account_id', fn () => Account::where('is_postable', true)->orderBy('code')->get());
         [$barangSemua, $barang] = $pilih('barang', 'item_id', fn () => Item::where('kind', 'goods')->orderBy('name')->get());
         [$gudangSemua, $gudang] = $pilih('gudang', 'warehouse_id', fn () => Warehouse::orderBy('name')->get());
+        [$pelangganSemua, $pelanggan] = $pilih('pelanggan', 'contact_id', fn () => Contact::side(Sisi::Jual)->orderBy('name')->get());
+        [$pemasokSemua, $pemasok] = $pilih('pemasok', 'contact_id', fn () => Contact::side(Sisi::Beli)->orderBy('name')->get());
+        $kontakSemua = $pelangganSemua ?? $pemasokSemua;
+        $kontak = $pelanggan ?? $pemasok ?? $kontakSemua?->first();
+        $hpp = $request->user()->can('lihat-hpp');
         $akun ??= $akunSemua?->firstOrFail();
         $barang ??= $barangSemua?->first();
 
@@ -88,12 +109,21 @@ class LaporanController extends Controller
             'neraca-saldo' => $this->laporan->neracaSaldo($dari, $sampai),
             'buku-besar' => $this->laporan->bukuBesar($akun, $dari, $sampai),
             'jurnal' => $this->laporan->jurnalUmum($dari, $sampai),
-            'kartu-stok' => $this->stok->kartu($barang, $gudang, $dari, $sampai, $request->user()->can('lihat-hpp')),
+            'kartu-stok' => $this->stok->kartu($barang, $gudang, $dari, $sampai, $hpp),
             'stok-gudang' => $this->stok->perGudang($sampai),
             'nilai-persediaan' => $this->stok->nilai($sampai, $gudang),
+            'umur-piutang' => $this->dagang->umur(Sisi::Jual, $sampai),
+            'umur-utang' => $this->dagang->umur(Sisi::Beli, $sampai),
+            'kartu-piutang' => $this->dagang->kartu(Sisi::Jual, $kontak, $dari, $sampai),
+            'kartu-utang' => $this->dagang->kartu(Sisi::Beli, $kontak, $dari, $sampai),
+            'penjualan-pelanggan' => $this->dagang->perKontak(Sisi::Jual, $dari, $sampai, $hpp),
+            'penjualan-barang' => $this->dagang->perBarang(Sisi::Jual, $dari, $sampai, $hpp),
+            'pembelian-pemasok' => $this->dagang->perKontak(Sisi::Beli, $dari, $sampai, $hpp),
+            'pembelian-barang' => $this->dagang->perBarang(Sisi::Beli, $dari, $sampai, $hpp),
         }, [
             'from' => $dari, 'to' => $sampai, 'single' => in_array('per', $pakai, true), 'accounts' => $akunSemua, 'account' => $akun,
             'items' => $barangSemua, 'item' => $barang, 'warehouses' => $gudangSemua, 'warehouse' => $gudang,
+            'contacts' => $kontakSemua, 'contact' => $kontak,
         ]];
     }
 

@@ -10,13 +10,49 @@
         Jenis::StokAwal, Jenis::Opname => ['Gudang' => $d->warehouse->name],
         default => [],
     };
+    $trade = $jenis->sisi() !== null; $stage = $jenis->tahap(); $user = auth()->user();
+    $quantityOnly = $stock || $stage === 'kirim' || ($stage === 'retur' && ! $d->invoice_id);
+    if ($trade) {
+        $info[$jenis->sisi()->kontak()] = $d->contact->name;
+        $info += match ($stage) {
+            'faktur' => ['Jatuh tempo' => tanggal($d->due_date)] + ($d->reference ? ['Nomor referensi' => $d->reference] : []) + ($d->warehouse ? ['Gudang' => $d->warehouse->name] : []),
+            'kirim' => ['Gudang' => $d->warehouse->name] + ($d->reference ? ['Nomor referensi' => $d->reference] : []),
+            'pesanan' => $d->due_date ? [$jenis === Jenis::Penawaran ? 'Berlaku sampai' : 'Perkiraan tanggal' => tanggal($d->due_date)] : [],
+            'retur' => $d->warehouse ? ['Gudang' => $d->warehouse->name] : [],
+            'bayar', 'kembali' => ($d->cashAccount ? ['Rekening' => $d->cashAccount->name] : ['Asal' => 'Saldo awal']) + ($d->reference ? ['Nomor bukti' => $d->reference] : []),
+            default => [],
+        };
+        $side = $jenis->sisi(); $due = $stage === 'faktur' && $d->isPosted() ? \App\Services\Sisa::satuFaktur($d) : null;
+        $state = match (true) { $stage === 'faktur' => $d->keadaan((int) $due), $stage === 'pesanan' => $d->keadaan(), default => null };
+        $left = match ($stage) { 'pesanan' => $jenis === Jenis::Penawaran ? collect() : $d->sisaBaris(), 'kirim' => $d->isPosted() ? $d->sisaBaris()->map(fn ($s) => $s[0]) : collect(), default => collect() };
+        $open = $d->isPosted() && $left->contains(fn ($n) => $n > 0) && ! $d->closed_at;
+        $link = fn (string $to, string $key) => route('dokumen.create', [Jenis::dari($side, $to)->slug(), $key => $d->id]);
+        $next = [];
+        if ($d->isPosted()) {
+            $next = match ($stage) {
+                'pesanan' => $jenis === Jenis::Penawaran ? ['Buat pesanan' => ['pesanan', $link('pesanan', 'penawaran')]]
+                    : ($open ? [($side->jual() ? 'Kirim barang' : 'Terima barang') => ['kirim', $link('kirim', 'pesanan')]] : []) + ($d->bisaDifakturkan() ? ['Buat faktur' => ['faktur', $link('faktur', 'pesanan')]] : []),
+                'kirim' => $open ? ['Retur' => ['retur', $link('retur', 'pengiriman')], 'Buat faktur' => ['faktur', $link('faktur', 'pengiriman')]] : [],
+                'faktur' => ($d->is_opening ? [] : ['Retur' => ['retur', $link('retur', 'faktur')]])
+                    + ($due > 0 && \App\Services\Sisa::saldo($side, $d->contact_id)->contains(fn ($s) => $s->sisa > 0) ? ['Pakai saldo' => ['saldo', $link('saldo', 'faktur')]] : [])
+                    + ($due > 0 ? [($side->jual() ? 'Terima pembayaran' : 'Bayar') => ['bayar', $link('bayar', 'faktur')]] : []),
+                default => [],
+            };
+        }
+        $next = array_filter($next, fn ($n) => $user->can(Jenis::dari($side, $n[0])->akses()[1]));
+        $related = $d->asal()->concat($d->pemakai())->filter(fn ($r) => $user->can($r::jenis()->akses()[0]));
+    }
     $kind = $jenis === Jenis::Penyesuaian ? ($d->masuk() ? 'Penambahan stok' : 'Pengurangan stok') : ($jenis === Jenis::Kas ? ($d->masuk() ? 'Penerimaan' : 'Pembayaran') : $jenis->nama());
 @endphp
 <x-layout :title="$d->number ?? 'Draf '.mb_strtolower($kind)" width="max-w-5xl" :back="[$jenis->nama(), route('dokumen.index', $slug)]">
-    <x-slot:badge><x-status :document="$d" /></x-slot:badge>
+    <x-slot:badge><x-status :document="$d" />@if ($trade && $state)<x-state :$state />@endif</x-slot:badge>
     <x-slot:actions>
         @if ($manage)<form method="post" action="{{ route('dokumen.copy', [$slug, $d->id]) }}">@csrf<button class="btn">Salin</button></form>@endif
         @unless ($d->isDraft())<a href="{{ route('dokumen.print', [$slug, $d->id]) }}" target="_blank" class="btn">Cetak</a>@endunless
+        @if ($trade && $post && $stage === 'pesanan' && $jenis !== Jenis::Penawaran && $d->isPosted() && ($d->closed_at || $open))
+            <form method="post" action="{{ route('dokumen.close', [$slug, $d->id]) }}">@csrf<button class="btn">{{ $d->closed_at ? 'Buka lagi' : 'Tutup pesanan' }}</button></form>
+        @endif
+        @foreach ($trade ? $next : [] as $label => [, $url])<a href="{{ $url }}" class="btn {{ $loop->last && $label !== 'Retur' ? 'btn-primary' : '' }}">{{ $label }}</a>@endforeach
         @if ($manage && $d->isDraft())
             <a href="{{ route('dokumen.edit', [$slug, $d->id]) }}" class="btn">Edit</a>
             @if ($post)<form method="post" action="{{ route('dokumen.post', [$slug, $d->id]) }}">@csrf<button class="btn btn-primary">Berlakukan</button></form>@endif
@@ -39,10 +75,11 @@
                     <dl class="grid grow gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
                         @foreach ($info as $label => $value)<div><dt class="text-muted">{{ $label }}</dt><dd class="mt-0.5 font-medium break-words">{{ $value }}</dd></div>@endforeach
                     </dl>
-                    <div class="w-full border-t border-line pt-4">@if (! $stock)<p class="text-sm text-muted">Jumlah</p><p class="text-2xl font-semibold tracking-tight tabular-nums">{{ rupiah($d->nilai()) }}</p>@elseif ($hpp && ! $d->isDraft() && $jenis !== Jenis::PindahGudang)<p class="text-sm text-muted">Nilai yang bergerak</p><p class="text-2xl font-semibold tracking-tight tabular-nums">{{ rupiah($d->nilai()) }}</p>@else<p class="text-2xl font-semibold tracking-tight">{{ $d->ringkas() }}</p>@endif
+                    <div class="w-full border-t border-line pt-4">@if (! $quantityOnly)<p class="text-sm text-muted">{{ $stage === 'faktur' ? 'Total' : 'Jumlah' }}</p><p class="text-2xl font-semibold tracking-tight tabular-nums">{{ rupiah($d->nilai()) }}</p>@elseif ($hpp && ! $d->isDraft() && $jenis !== Jenis::PindahGudang)<p class="text-sm text-muted">Nilai yang bergerak</p><p class="text-2xl font-semibold tracking-tight tabular-nums">{{ rupiah($d->nilai()) }}</p>@else<p class="text-2xl font-semibold tracking-tight">{{ $d->ringkas() }}</p>@endif
+                        @if ($trade && $due > 0 && $due !== $d->total)<p class="mt-1 text-sm">Sisa tagihan <span class="font-semibold tabular-nums">{{ rupiah($due) }}</span></p>@endif
                         @if ($d->memo)<p class="mt-1 text-sm">{{ $d->memo }}</p>@endif</div>
                 </div>
-                <div class="table-wrap border-t border-line"><x-document-lines :$jenis :$document /></div>
+                <div class="table-wrap border-t border-line">@if ($trade)<x-trade-lines :$jenis :$document :left="$left" />@else<x-document-lines :$jenis :$document />@endif</div>
             </section>
 
             @foreach ($hpp ? $d->journals : [] as $j)
@@ -57,6 +94,10 @@
         </div>
 
         <div class="min-w-0 space-y-4">
+            @if ($trade && $related->isNotEmpty())
+                <section class="card p-5"><h2 class="card-title">Dokumen terkait</h2>
+                    <ul class="mt-2 space-y-1.5 text-sm">@foreach ($related as $r)<li><a class="link" href="{{ route('dokumen.show', [$r::jenis()->slug(), $r->id]) }}">{{ $r->number }}</a> <span class="text-muted">{{ $r::jenis()->nama() }}</span></li>@endforeach</ul></section>
+            @endif
             <section class="card p-5">
                 <h2 class="card-title">Lampiran</h2>
                 <ul class="mt-2 space-y-1.5 text-sm">
@@ -92,7 +133,7 @@
                 <details class="card p-5" @if ($errors->has('reason')) open @endif>
                     <summary class="card-title cursor-pointer text-red-700">Batalkan dokumen</summary>
                     <form method="post" action="{{ route('dokumen.void', [$slug, $d->id]) }}" class="mt-3 space-y-3">@csrf
-                        <p class="text-sm text-muted">{{ $stock ? 'Stoknya dikembalikan dengan mutasi balik.' : 'Aplikasi membuat jurnal balik.' }} Dokumen asli dan alasannya tetap tersimpan.</p>
+                        <p class="text-sm text-muted">{{ $jenis->bergerak() ? 'Stok dan jurnalnya dibalik.' : 'Aplikasi membuat jurnal balik.' }} Dokumen asli dan alasannya tetap tersimpan.</p>
                         <x-input name="reason" label="Alasan" required maxlength="500" minlength="3" />
                         <button class="btn btn-danger">Batalkan dokumen</button>
                     </form>

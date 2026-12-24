@@ -26,14 +26,15 @@ class ProsesDokumen
             $this->buku->periksaTanggal($dokumen->date, $dokumen->adalahSaldoAwal());
             $dokumen->periksa();
             $nomor = $dokumen->number ?? $this->buku->nomor($dokumen->awalan(), $dokumen->date);
-            if ($dokumen::jenis()->berstok()) {
+            $jenis = $dokumen::jenis();
+            if ($jenis->bergerak()) {
                 $baris = $dokumen->gerakkan($this->stok->mulai($nomor, $dokumen->date));
                 $this->stok->periksa();
-                if ($baris !== []) { // pindah gudang dan barang tanpa nilai tidak punya jurnal
-                    $this->buku->catat($dokumen->date, $nomor, $dokumen->memo, $baris, $dokumen::jenis()->value, $dokumen->id, $oleh->id, ['inventory']);
-                }
             } else {
-                $this->buku->catat($dokumen->date, $nomor, $dokumen->memo, $dokumen->barisJurnal(), $dokumen::jenis()->value, $dokumen->id, $oleh->id);
+                $baris = $dokumen->barisJurnal();
+            }
+            if ($baris !== [] || ! $jenis->jurnalOpsional()) {
+                $this->buku->catat($dokumen->date, $nomor, $dokumen->memo, $baris, $jenis->value, $dokumen->id, $oleh->id, $jenis->kendali());
             }
 
             $dokumen->withoutEvents(fn () => $dokumen->forceFill([
@@ -58,7 +59,7 @@ class ProsesDokumen
 
             $tanggal = $this->buku->tertutup($dokumen->date) ? today()->toImmutable() : $dokumen->date;
             $tambahan = [];
-            if ($dokumen::jenis()->berstok()) {
+            if ($dokumen::jenis()->bergerak()) {
                 $tambahan = $this->stok->mulai($dokumen->number.'-BATAL', $tanggal)->balik($dokumen);
                 $this->stok->periksa();
             }
@@ -79,10 +80,11 @@ class ProsesDokumen
     public function salin(Model $dokumen, User $oleh): Model
     {
         return DB::transaction(function () use ($dokumen, $oleh) {
-            $baru = $dokumen->replicate(['number', 'status', 'posted_by', 'posted_at', 'voided_by', 'voided_at', 'reversal_date', 'void_reason', 'source_app', 'source_ref']);
+            $lepas = $dokumen->isVoid() || ! method_exists($dokumen, 'kolomAsal') ? [] : $dokumen->kolomAsal(); // salinan dokumen yang masih berlaku tidak memakai asalnya lagi
+            $baru = $dokumen->replicate([...$lepas, 'closed_at', 'number', 'status', 'posted_by', 'posted_at', 'voided_by', 'voided_at', 'reversal_date', 'void_reason', 'source_app', 'source_ref']);
             $baru->forceFill(['status' => 'draft', 'created_by' => $oleh->id, 'copied_from_id' => $dokumen->id])->save();
             if (method_exists($dokumen, 'lines')) {
-                $baru->lines()->createMany($dokumen->lines()->get()->map(fn ($l) => $l->replicate([$baru->getForeignKey(), 'value', 'system_qty'])->getAttributes())->all());
+                $baru->lines()->createMany($dokumen->lines()->get()->map(fn ($l) => $l->replicate([$baru->getForeignKey(), ...$lepas, 'value', 'system_qty', 'cost'])->getAttributes())->all());
             }
 
             return $baru;

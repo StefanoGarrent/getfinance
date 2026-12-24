@@ -7,6 +7,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DokumenController;
 use App\Http\Controllers\GudangController;
 use App\Http\Controllers\KategoriController;
+use App\Http\Controllers\KontakController;
 use App\Http\Controllers\LampiranController;
 use App\Http\Controllers\LaporanController;
 use App\Http\Controllers\LogController;
@@ -43,6 +44,7 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::middleware('can:kelola-perusahaan')->group(function () {
         Route::get('/perusahaan', [PerusahaanController::class, 'edit'])->name('perusahaan');
         Route::put('/perusahaan', [PerusahaanController::class, 'update']);
+        Route::post('/perusahaan/mulai-resmi', [PerusahaanController::class, 'mulaiResmi'])->name('perusahaan.resmi');
     });
     Route::get('/log', LogController::class)->middleware('can:lihat-log')->name('log');
 
@@ -90,6 +92,18 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/lampiran/{id}', [LampiranController::class, 'show'])->name('lampiran.show');
     Route::delete('/lampiran/{id}', [LampiranController::class, 'destroy'])->name('lampiran.destroy');
 
+    // Hak akses pelanggan dan pemasok berbeda, jadi diperiksa di controller.
+    Route::prefix('/{jenis}')->whereIn('jenis', ['pelanggan', 'pemasok'])->name('kontak.')->group(function () {
+        Route::get('/', [KontakController::class, 'index'])->name('index');
+        Route::get('/csv', [KontakController::class, 'csv'])->name('csv');
+        Route::get('/baru', [KontakController::class, 'create'])->name('create');
+        Route::post('/', [KontakController::class, 'store'])->name('store');
+        Route::get('/{id}', [KontakController::class, 'show'])->name('show');
+        Route::get('/{id}/edit', [KontakController::class, 'edit'])->name('edit');
+        Route::put('/{id}', [KontakController::class, 'update'])->name('update');
+        Route::delete('/{id}', [KontakController::class, 'destroy'])->name('destroy');
+    });
+
     // Hak akses tiap jenis dokumen diperiksa di controller menurut Jenis::akses().
     Route::prefix('/dokumen/{jenis}')->whereIn('jenis', array_map(fn (Jenis $j) => $j->slug(), Jenis::cases()))->name('dokumen.')->group(function () {
         Route::get('/', [DokumenController::class, 'index'])->name('index');
@@ -104,6 +118,7 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::post('/{id}/berlakukan', [DokumenController::class, 'post'])->name('post');
         Route::post('/{id}/batalkan', [DokumenController::class, 'void'])->name('void');
         Route::put('/{id}/keterangan', [DokumenController::class, 'memo'])->name('memo');
+        Route::post('/{id}/tutup', [DokumenController::class, 'close'])->name('close');
         Route::post('/{id}/salin', [DokumenController::class, 'copy'])->name('copy');
         Route::post('/{id}/lampiran', [LampiranController::class, 'store'])->name('attach');
     });

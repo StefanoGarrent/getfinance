@@ -71,6 +71,23 @@ class Persediaan
         $this->gerak($barang->id, $ke, $qty, 0, $sumber);
     }
 
+    /**
+     * Ubah nilai barang yang masih ada karena harga fakturnya berbeda dari saat diterima.
+     *
+     * @return int bagian selisih yang masuk ke nilai persediaan; sisanya milik barang yang sudah keluar
+     */
+    public function ubahNilai(Item $barang, int $gudang, int $qty, int $selisih, Model $sumber): int
+    {
+        [$ada, $nilai] = $this->terendah($barang->id);
+        $bagian = $ada <= 0 ? 0 : Kuantitas::bagian(abs($selisih), min($ada, $qty), $qty);
+        $bagian = $selisih < 0 ? -min($bagian, $nilai) : $bagian;
+        if ($bagian !== 0) {
+            $this->gerak($barang->id, $gudang, 0, $bagian, $sumber);
+        }
+
+        return $bagian;
+    }
+
     /** Nilai sejumlah barang menurut HPP rata-rata sekarang. */
     public function nilaiRata(Item $barang, int $qty): int
     {
@@ -106,6 +123,18 @@ class Persediaan
 
         foreach ($gerakan as $g) {
             $qty = Kuantitas::int($g->qty);
+            if ($qty === 0) {
+                $barang = Item::with('category')->findOrFail($g->item_id);
+                $keluar = match (true) {
+                    $this->terendah($barang->id)[0] <= 0 => 0,
+                    $g->value > 0 => min($g->value, $this->terendah($barang->id)[1]),
+                    default => $g->value,
+                };
+                $this->gerak($g->item_id, $g->warehouse_id, 0, -$keluar, $dokumen, $g->id);
+                array_push($tambahan, ...$this->jurnalSelisih($barang, $g->value - $keluar));
+
+                continue;
+            }
             if ($qty < 0 || $jenis === Jenis::PindahGudang) {
                 if ($qty > 0) {
                     $this->cukup(Item::findOrFail($g->item_id), $g->warehouse_id, $qty, membatalkan: true);
@@ -118,15 +147,10 @@ class Persediaan
             $barang = Item::with('category')->findOrFail($g->item_id);
             $this->cukup($barang, $g->warehouse_id, $qty, membatalkan: true);
             [$total, $nilai] = $this->posisi($barang->id);
-            $keluar = $qty === $total ? $nilai : min($g->value, $this->nilaiTerendah($barang->id));
+            $keluar = $qty === $total ? $nilai : min($g->value, $this->terendah($barang->id)[1]);
             $this->gerak($g->item_id, $g->warehouse_id, -$qty, -$keluar, $dokumen, $g->id);
 
-            $selisih = $g->value - $keluar;
-            if ($selisih !== 0) {
-                [$persediaan, $lawan] = $selisih > 0 ? ['debit', 'credit'] : ['credit', 'debit'];
-                $tambahan[] = ['account_id' => $barang->category->inventory_account_id, $persediaan => abs($selisih)];
-                $tambahan[] = ['account_id' => Account::system('purchase_variance')->id, $lawan => abs($selisih)];
-            }
+            array_push($tambahan, ...$this->jurnalSelisih($barang, $g->value - $keluar));
         }
 
         return $tambahan;
@@ -206,18 +230,33 @@ class Persediaan
         }
     }
 
-    /** Nilai seluruh stok barang yang paling rendah sejak tanggal dokumen ini. */
-    private function nilaiTerendah(int $barang): int
+    /** Jumlah dan nilai stok yang paling rendah sejak tanggal dokumen ini. @return array{0: int, 1: int} */
+    private function terendah(int $barang): array
     {
         $sejak = $this->tanggal->toDateString();
-        $terendah = $this->posisi($barang)[1];
-        foreach ($this->berjalan($barang) as $tanggal => [, , $nilai]) {
+        [$jumlah, $nilai] = $this->posisi($barang);
+        foreach ($this->berjalan($barang) as $tanggal => [, $q, $v]) {
             if ($tanggal >= $sejak) {
-                $terendah = min($terendah, $nilai);
+                $jumlah = min($jumlah, $q);
+                $nilai = min($nilai, $v);
             }
         }
 
-        return max(0, $terendah);
+        return [max(0, $jumlah), max(0, $nilai)];
+    }
+
+    /** Baris tambahan jurnal pembatalan: nilai yang tidak bisa ikut dibalik dari persediaan. */
+    private function jurnalSelisih(Item $barang, int $selisih): array
+    {
+        if ($selisih === 0) {
+            return [];
+        }
+        [$persediaan, $lawan] = $selisih > 0 ? ['debit', 'credit'] : ['credit', 'debit'];
+
+        return [
+            ['account_id' => $barang->category->inventory_account_id, $persediaan => abs($selisih)],
+            ['account_id' => Account::system('purchase_variance')->id, $lawan => abs($selisih)],
+        ];
     }
 
     /**

@@ -22,9 +22,15 @@ use Illuminate\Validation\ValidationException;
 /** Memeriksa isian formulir tiap jenis dokumen dan menyimpannya sebagai draf. */
 class FormulirDokumen
 {
+    public function __construct(private FormulirDagang $dagang) {}
+
     public function simpan(Jenis $jenis, Request $request, User $oleh, ?int $id = null): Model
     {
-        [$kepala, $baris] = $jenis->berstok() ? $this->isianStok($jenis, $request, $oleh, $id) : $this->isian($jenis, $request);
+        [$kepala, $baris] = match (true) {
+            $jenis->sisi() !== null => $this->dagang->isian($jenis, $request, $oleh),
+            $jenis->berstok() => $this->isianStok($jenis, $request, $oleh, $id),
+            default => $this->isian($jenis, $request),
+        };
 
         return DB::transaction(function () use ($jenis, $kepala, $baris, $oleh, $id) {
             $kelas = $jenis->model();
