@@ -1,0 +1,85 @@
+<?php
+
+use App\Http\Controllers\AkunController;
+use App\Http\Controllers\CariController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DokumenController;
+use App\Http\Controllers\LampiranController;
+use App\Http\Controllers\LaporanController;
+use App\Http\Controllers\LogController;
+use App\Http\Controllers\LoginController;
+use App\Http\Controllers\PeriodeController;
+use App\Http\Controllers\PerusahaanController;
+use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\UserController;
+use App\Models\Jenis;
+use Illuminate\Support\Facades\Route;
+
+Route::pattern('id', '[0-9]{1,18}');
+
+Route::middleware('guest')->group(function () {
+    Route::get('/login', [LoginController::class, 'show'])->name('login');
+    Route::post('/login', [LoginController::class, 'login']);
+});
+
+Route::middleware(['auth', 'active'])->group(function () {
+    Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
+    Route::get('/', DashboardController::class)->name('dashboard');
+
+    Route::get('/profil', [ProfileController::class, 'edit'])->name('profile');
+    Route::put('/profil', [ProfileController::class, 'update']);
+    Route::put('/profil/password', [ProfileController::class, 'password'])->name('profile.password');
+
+    Route::middleware('can:kelola-pengguna')->group(function () {
+        Route::get('/pengguna', [UserController::class, 'index'])->name('users.index');
+        Route::get('/pengguna/baru', [UserController::class, 'create'])->name('users.create');
+        Route::post('/pengguna', [UserController::class, 'store'])->name('users.store');
+        Route::get('/pengguna/{id}/edit', [UserController::class, 'edit'])->name('users.edit');
+        Route::put('/pengguna/{id}', [UserController::class, 'update'])->name('users.update');
+    });
+    Route::middleware('can:kelola-perusahaan')->group(function () {
+        Route::get('/perusahaan', [PerusahaanController::class, 'edit'])->name('perusahaan');
+        Route::put('/perusahaan', [PerusahaanController::class, 'update']);
+    });
+    Route::get('/log', LogController::class)->middleware('can:lihat-log')->name('log');
+
+    Route::middleware('can:lihat-pembukuan')->group(function () {
+        Route::get('/akun', [AkunController::class, 'index'])->name('akun.index');
+        Route::get('/periode', [PeriodeController::class, 'index'])->name('periode');
+        Route::get('/cari', CariController::class)->name('cari');
+        Route::get('/laporan', [LaporanController::class, 'index'])->name('laporan.index');
+        Route::get('/laporan/{nama}', [LaporanController::class, 'show'])->name('laporan');
+        Route::get('/laporan/{nama}/cetak', [LaporanController::class, 'print'])->name('laporan.cetak');
+        Route::get('/laporan/{nama}/csv', [LaporanController::class, 'csv'])->name('laporan.csv');
+    });
+    Route::middleware('can:kelola-pembukuan')->group(function () {
+        Route::get('/akun/baru', [AkunController::class, 'create'])->name('akun.create');
+        Route::post('/akun', [AkunController::class, 'store'])->name('akun.store');
+        Route::get('/akun/{id}/edit', [AkunController::class, 'edit'])->name('akun.edit');
+        Route::put('/akun/{id}', [AkunController::class, 'update'])->name('akun.update');
+        Route::delete('/akun/{id}', [AkunController::class, 'destroy'])->name('akun.destroy');
+        Route::post('/periode', [PeriodeController::class, 'store'])->name('periode.store');
+    });
+    Route::delete('/periode', [PeriodeController::class, 'destroy'])->middleware('can:buka-periode')->name('periode.destroy');
+
+    Route::get('/lampiran/{id}', [LampiranController::class, 'show'])->name('lampiran.show');
+    Route::delete('/lampiran/{id}', [LampiranController::class, 'destroy'])->name('lampiran.destroy');
+
+    // Hak akses tiap jenis dokumen diperiksa di controller menurut Jenis::akses().
+    Route::prefix('/dokumen/{jenis}')->whereIn('jenis', array_map(fn (Jenis $j) => $j->slug(), Jenis::cases()))->name('dokumen.')->group(function () {
+        Route::get('/', [DokumenController::class, 'index'])->name('index');
+        Route::get('/csv', [DokumenController::class, 'csv'])->name('csv');
+        Route::get('/baru', [DokumenController::class, 'create'])->name('create');
+        Route::post('/', [DokumenController::class, 'store'])->name('store');
+        Route::get('/{id}', [DokumenController::class, 'show'])->name('show');
+        Route::get('/{id}/edit', [DokumenController::class, 'edit'])->name('edit');
+        Route::put('/{id}', [DokumenController::class, 'update'])->name('update');
+        Route::delete('/{id}', [DokumenController::class, 'destroy'])->name('destroy');
+        Route::get('/{id}/cetak', [DokumenController::class, 'print'])->name('print');
+        Route::post('/{id}/berlakukan', [DokumenController::class, 'post'])->name('post');
+        Route::post('/{id}/batalkan', [DokumenController::class, 'void'])->name('void');
+        Route::put('/{id}/keterangan', [DokumenController::class, 'memo'])->name('memo');
+        Route::post('/{id}/salin', [DokumenController::class, 'copy'])->name('copy');
+        Route::post('/{id}/lampiran', [LampiranController::class, 'store'])->name('attach');
+    });
+});

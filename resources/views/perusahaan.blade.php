@@ -1,0 +1,11 @@
+<x-layout title="Perusahaan">
+    <x-form :action="route('perusahaan')" method="PUT" :back="route('dashboard')">
+        <x-input name="company_name" label="Nama perusahaan" :value="$company['company_name']" required maxlength="200" />
+        <x-input name="company_npwp" label="NPWP" :value="$company['company_npwp']" maxlength="50" />
+        <x-input name="company_address" label="Alamat" :value="$company['company_address']" type="textarea" span maxlength="500" />
+        <x-input name="company_phone" label="Telepon" :value="$company['company_phone']" maxlength="50" />
+        <x-input name="company_email" label="Email" :value="$company['company_email']" type="email" maxlength="200" />
+        <x-input name="start_date" label="Tanggal mulai pembukuan" :value="$startDate" type="date" required :readonly="$locked"
+                 :hint="$locked ? 'Tidak bisa diganti karena sudah ada jurnal.' : 'Harus tanggal 1. Transaksi sebelum tanggal ini tidak bisa dicatat.'" />
+    </x-form>
+</x-layout>

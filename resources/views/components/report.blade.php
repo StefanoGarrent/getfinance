@@ -1,0 +1,19 @@
+@props(['report', 'plain' => false])
+@php $num = $plain ? 'r' : 'num'; $cols = $report['kolom']; @endphp
+<table @class(['table' => ! $plain])>
+    <thead><tr>@foreach ($cols as $c)<th class="{{ $c[0] === '#' ? $num : '' }}">{{ ltrim($c, '#') }}</th>@endforeach</tr></thead>
+    <tbody>
+    @foreach ($report['baris'] as $row)
+        @if ($row['jenis'] === 'judul')
+            <tr class="head"><td colspan="{{ count($cols) }}" class="font-semibold">@if ($row['url'] && ! $plain)<a class="hover:underline" href="{{ $row['url'] }}">{{ $row['sel'][0] }}</a>@else{{ $row['sel'][0] }}@endif</td></tr>
+        @else
+            <tr @class(['total font-semibold' => $row['jenis'] === 'total'])>
+                @foreach ($cols as $i => $c)
+                    @php $cell = $row['sel'][$i] ?? null; $link = $row['url'] && ! $plain && $i === (count($cols) === 6 ? 1 : 0); @endphp
+                    <td class="{{ $c[0] === '#' ? $num : '' }}" @if ($i === 0 && $row['tingkat']) style="padding-left: {{ 1 + $row['tingkat'] * 1.25 }}rem" @endif>@if ($link)<a class="hover:text-rose-700 hover:underline" href="{{ $row['url'] }}">{{ $cell }}</a>@else{{ $c[0] === '#' ? angka($cell) : $cell }}@endif</td>
+                @endforeach
+            </tr>
+        @endif
+    @endforeach
+    </tbody>
+</table>

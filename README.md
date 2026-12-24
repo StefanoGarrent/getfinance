@@ -1,0 +1,46 @@
+# Get Finance
+
+Pembukuan perusahaan: akun, saldo awal, jurnal, kas dan bank, tutup periode, dan laporan keuangan. Penjualan, pembelian, dan stok menyusul.
+
+Dibuat dengan Laravel 13, PHP 8.3 atau lebih baru, MariaDB 10.11 atau MySQL 8, Blade, Tailwind CSS, dan Alpine.js.
+
+## Menjalankan di komputer sendiri
+
+1. Nyalakan MySQL (Laragon), lalu buat database `getfinance` dan `getfinance_test`.
+2. Siapkan aplikasi:
+
+```bash
+composer install
+npm install
+cp .env.example .env
+php artisan key:generate
+php artisan migrate
+php artisan db:seed
+npm run build
+php artisan serve --port=8020
+```
+
+3. Buka http://localhost:8020 dan masuk sebagai `admin`.
+
+Password admin pertama diambil dari `ADMIN_PASSWORD` di `.env`. Jika kosong, password acak ditampilkan sekali di terminal. Ganti lewat halaman Profil.
+
+Data contoh: `php artisan db:seed --class=DemoSeeder` (ditolak di server).
+
+## Aturan inti
+
+- Hanya `App\Services\Pembukuan` yang menulis jurnal. Jurnal tidak pernah diubah atau dihapus.
+- Dokumen berstatus draf, berlaku, atau batal. `App\Services\ProsesDokumen` memberlakukan, membatalkan, dan menyalin.
+- Memberlakukan, membatalkan, dan menutup periode berjalan bergantian dengan mengunci baris `settings.key = buku`.
+- Laba ditahan dihitung saat laporan dibuka, tanpa jurnal penutup. Tahun buku Januari sampai Desember.
+- Peran dan haknya ada di `config/akses.php`.
+
+Jenis dokumen baru: buat model dengan trait `Dokumen`, tambahkan ke enum `App\Models\Jenis`, lalu isi `FormulirDokumen` dan tampilannya.
+
+## Perintah
+
+| Perintah | Kegunaan |
+|---|---|
+| `php artisan test` | Semua tes, hanya di database `getfinance_test` |
+| `php artisan app:periksa` | Memeriksa apakah semua angka saling cocok |
+| `php artisan app:backup` | Backup database dan lampiran |
+| `vendor/bin/pint` | Merapikan kode |

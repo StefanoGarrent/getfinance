@@ -1,0 +1,72 @@
+@import 'tailwindcss';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+
+@theme {
+    --color-cream: #faf6ee;
+    --color-rose-50: #fbeef2;
+    --color-rose-600: #b4234f;
+    --color-rose-700: #b4234f;
+    --color-rose-800: #8f1a3e;
+    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+        'Segoe UI Symbol', 'Noto Color Emoji';
+}
+
+[x-cloak] {
+    display: none !important;
+}
+
+@layer components {
+    .card {
+        @apply rounded-xl border border-stone-200 bg-white;
+    }
+    .btn {
+        @apply inline-flex cursor-pointer items-center justify-center rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium whitespace-nowrap text-stone-700 hover:bg-stone-50;
+    }
+    .btn-primary {
+        @apply border-rose-700 bg-rose-700 text-white hover:bg-rose-800;
+    }
+    .btn-danger {
+        @apply border-red-200 text-red-700 hover:bg-red-50;
+    }
+    .btn-sm {
+        @apply px-2.5 py-1 text-xs;
+    }
+    .input {
+        @apply block w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-base text-stone-900 sm:text-sm [&[readonly]]:bg-stone-100;
+    }
+    .label {
+        @apply mb-1 block text-sm font-medium text-stone-700;
+    }
+    .link {
+        @apply font-medium text-rose-700 hover:underline;
+    }
+    .badge {
+        @apply inline-block rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap;
+    }
+    .table-wrap {
+        @apply overflow-x-auto;
+    }
+    .table {
+        @apply w-full text-left text-sm;
+    }
+    .table th {
+        @apply border-b border-stone-200 px-4 py-2.5 text-xs font-medium whitespace-nowrap text-stone-500;
+    }
+    .table td {
+        @apply border-b border-stone-100 px-4 py-3 align-top;
+    }
+    .table tbody tr:last-child td {
+        @apply border-b-0;
+    }
+    .table tfoot td {
+        @apply border-t border-b-0 border-stone-200 font-semibold;
+    }
+    .table .num {
+        @apply text-right whitespace-nowrap tabular-nums;
+    }
+    :focus-visible {
+        @apply outline-2 outline-offset-2 outline-rose-600;
+    }
+}
