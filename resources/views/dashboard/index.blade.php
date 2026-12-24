@@ -31,12 +31,15 @@
     </div>
     <div class="mt-4 grid items-start gap-4 lg:grid-cols-3">
         <section class="card p-5 lg:col-span-2"><h2 class="font-semibold">Pendapatan dan beban 12 bulan terakhir</h2><x-chart :$chart /></section>
+        <div class="space-y-4">
+        @if ($low->isNotEmpty())<x-low-stock :$low />@endif
         <section class="card overflow-hidden"><h2 class="border-b border-line px-5 py-3.5 font-semibold">Draf yang belum berlaku</h2>
             <div class="divide-y divide-stone-100">
             @forelse ($drafts as $d)
-                <a href="{{ route('dokumen.show', [$d::jenis()->slug(), $d->id]) }}" class="flex justify-between gap-3 px-5 py-3 text-sm hover:bg-cream"><span class="min-w-0"><span class="block truncate font-medium">{{ $d->memo ?: $d::jenis()->nama() }}</span><span class="text-xs text-muted">{{ $d->date->format('d/m/Y') }}</span></span><span class="whitespace-nowrap tabular-nums">{{ rupiah($d->nilai()) }}</span></a>
+                <a href="{{ route('dokumen.show', [$d::jenis()->slug(), $d->id]) }}" class="flex justify-between gap-3 px-5 py-3 text-sm hover:bg-cream"><span class="min-w-0"><span class="block truncate font-medium">{{ $d->memo ?: $d::jenis()->nama() }}</span><span class="text-xs text-muted">{{ $d->date->format('d/m/Y') }}</span></span><span class="whitespace-nowrap tabular-nums">{{ $d->ringkas() }}</span></a>
             @empty<p class="px-5 py-4 text-sm text-muted">Tidak ada draf. Semua catatan sudah masuk laporan.</p>@endforelse
             </div>
         </section>
+        </div>
     </div>
 </x-layout>

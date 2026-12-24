@@ -74,7 +74,8 @@ class Account extends Model
     {
         foreach ([[JournalLine::class, 'account_id'], [ManualJournalLine::class, 'account_id'], [CashEntryLine::class, 'account_id'],
             [OpeningEntryLine::class, 'account_id'], [CashEntry::class, 'cash_account_id'], [CashTransfer::class, 'from_id'],
-            [CashTransfer::class, 'to_id'], [CashTransfer::class, 'fee_account_id']] as [$model, $column]) {
+            [CashTransfer::class, 'to_id'], [CashTransfer::class, 'fee_account_id'], [StockAdjustment::class, 'account_id'],
+            [ItemCategory::class, 'inventory_account_id'], [ItemCategory::class, 'cogs_account_id'], [ItemCategory::class, 'sales_account_id']] as [$model, $column]) {
             if ($model::where($column, $this->id)->exists()) {
                 return true;
             }

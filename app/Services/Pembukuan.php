@@ -75,14 +75,14 @@ class Pembukuan
         return $this->simpan($tanggal, $nomor, $keterangan, $baris, $jenis, $idSumber, $oleh);
     }
 
-    /** Buat jurnal kebalikan. Akun yang kini nonaktif tetap boleh, supaya selalu bisa dibatalkan. */
-    public function balik(Journal $jurnal, CarbonInterface $tanggal, int $oleh): Journal
+    /** Buat jurnal kebalikan, ditambah baris selisih HPP bila ada. Akun yang kini nonaktif tetap boleh, supaya selalu bisa dibatalkan. */
+    public function balik(Journal $jurnal, CarbonInterface $tanggal, int $oleh, array $tambahan = []): Journal
     {
         $baris = $jurnal->lines()->get()->map(fn ($l) => [
             'account_id' => $l->account_id, 'debit' => $l->credit, 'credit' => $l->debit, 'memo' => $l->memo, 'project_id' => $l->project_id,
         ])->all();
 
-        return $this->simpan($tanggal, $jurnal->number.'-BATAL', 'Pembatalan '.$jurnal->number, $baris, $jurnal->source_type, $jurnal->source_id, $oleh, $jurnal->id);
+        return $this->simpan($tanggal, $jurnal->number.'-BATAL', 'Pembatalan '.$jurnal->number, [...$baris, ...$tambahan], $jurnal->source_type, $jurnal->source_id, $oleh, $jurnal->id);
     }
 
     /** Nomor berikutnya, mis. JU/2026/12/0001. */

@@ -2,12 +2,12 @@
     use App\Models\Jenis;
     $slug = $jenis->slug();
     $kas = $jenis === Jenis::Kas;
-    $name = $kas ? ($document->masuk() ? 'penerimaan' : 'pembayaran') : mb_strtolower($jenis->nama());
+    $name = $jenis === Jenis::Penyesuaian ? ($document->masuk() ? 'penambahan stok' : 'pengurangan stok') : ($kas ? ($document->masuk() ? 'penerimaan' : 'pembayaran') : mb_strtolower($jenis->nama()));
     $title = ($document->exists ? 'Edit ' : 'Buat ').$name;
-    $rows = old('lines', $lines->map(fn ($l) => $l->only('account_id', 'debit', 'credit', 'amount', 'memo'))->all());
+    $rows = old('lines', $lines->map(fn ($l) => $l->only('account_id', 'debit', 'credit', 'amount', 'memo', 'item_id', 'unit', 'qty', 'unit_cost'))->all());
 @endphp
 <x-layout :$title width="max-w-5xl" :back="[$jenis->nama(), route('dokumen.index', $slug)]">
-    <form method="post" action="{{ $document->exists ? route('dokumen.update', [$slug, $document->id]) : route('dokumen.store', $slug) }}" class="card overflow-hidden">
+    <form method="post" action="{{ $document->exists ? route('dokumen.update', [$slug, $document->id]) : route('dokumen.store', $slug) }}" class="card">
         @csrf
         @if ($document->exists) @method('PUT') @endif
         @if ($errors->any())
@@ -15,6 +15,9 @@
                 @foreach (array_unique($errors->all()) as $message)<p>{{ $message }}</p>@endforeach
             </x-notice>
         @endif
+        @if ($jenis->berstok())
+            @include('dokumen.form-stok')
+        @else
         <div class="grid gap-x-5 gap-y-4 p-5 sm:grid-cols-2 {{ $kas ? 'lg:grid-cols-3' : '' }}">
             @if ($jenis === Jenis::SaldoAwal)
                 <p class="text-sm text-muted sm:col-span-2">
@@ -98,10 +101,11 @@
                 </table></div>
             </div>
         @endif
+        @endif
 
-        <div class="flex flex-wrap gap-2 border-t border-line bg-cream px-5 py-4">
+        <div class="flex flex-wrap gap-2 rounded-b-xl border-t border-line bg-cream px-5 py-4">
             <button class="btn">Simpan draf</button>
-            <button class="btn btn-primary order-first" name="post" value="1">Simpan dan berlakukan</button>
+            @can($jenis->akses()[2])<button class="btn btn-primary order-first" name="post" value="1">Simpan dan berlakukan</button>@endcan
             <a href="{{ $document->exists ? route('dokumen.show', [$slug, $document->id]) : route('dokumen.index', $slug) }}" class="btn">Batal</a>
         </div>
     </form>

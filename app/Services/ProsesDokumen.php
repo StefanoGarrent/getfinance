@@ -11,7 +11,7 @@ use Illuminate\Validation\ValidationException;
 /** Memberlakukan, membatalkan, dan menyalin dokumen apa pun. */
 class ProsesDokumen
 {
-    public function __construct(private Pembukuan $buku) {}
+    public function __construct(private Pembukuan $buku, private Persediaan $stok) {}
 
     public function berlakukan(Model $dokumen, User $oleh): void
     {
@@ -26,7 +26,15 @@ class ProsesDokumen
             $this->buku->periksaTanggal($dokumen->date, $dokumen->adalahSaldoAwal());
             $dokumen->periksa();
             $nomor = $dokumen->number ?? $this->buku->nomor($dokumen->awalan(), $dokumen->date);
-            $this->buku->catat($dokumen->date, $nomor, $dokumen->memo, $dokumen->barisJurnal(), $dokumen::jenis()->value, $dokumen->id, $oleh->id);
+            if ($dokumen::jenis()->berstok()) {
+                $baris = $dokumen->gerakkan($this->stok->mulai($nomor, $dokumen->date));
+                $this->stok->periksa();
+                if ($baris !== []) { // pindah gudang dan barang tanpa nilai tidak punya jurnal
+                    $this->buku->catat($dokumen->date, $nomor, $dokumen->memo, $baris, $dokumen::jenis()->value, $dokumen->id, $oleh->id, ['inventory']);
+                }
+            } else {
+                $this->buku->catat($dokumen->date, $nomor, $dokumen->memo, $dokumen->barisJurnal(), $dokumen::jenis()->value, $dokumen->id, $oleh->id);
+            }
 
             $dokumen->withoutEvents(fn () => $dokumen->forceFill([
                 'number' => $nomor, 'status' => 'posted', 'posted_by' => $oleh->id, 'posted_at' => now(),
@@ -49,8 +57,16 @@ class ProsesDokumen
             }
 
             $tanggal = $this->buku->tertutup($dokumen->date) ? today()->toImmutable() : $dokumen->date;
-            foreach ($dokumen->journals()->whereNull('reverses_id')->get() as $jurnal) {
-                $this->buku->balik($jurnal, $tanggal, $oleh->id);
+            $tambahan = [];
+            if ($dokumen::jenis()->berstok()) {
+                $tambahan = $this->stok->mulai($dokumen->number.'-BATAL', $tanggal)->balik($dokumen);
+                $this->stok->periksa();
+            }
+            $jurnal = $dokumen->journals()->whereNull('reverses_id')->first();
+            if ($jurnal) {
+                $this->buku->balik($jurnal, $tanggal, $oleh->id, $tambahan);
+            } elseif ($tambahan !== []) {
+                $this->buku->catat($tanggal, $dokumen->number.'-BATAL', 'Pembatalan '.$dokumen->number, $tambahan, $dokumen::jenis()->value, $dokumen->id, $oleh->id, ['inventory']);
             }
 
             $dokumen->withoutEvents(fn () => $dokumen->forceFill([
@@ -66,7 +82,7 @@ class ProsesDokumen
             $baru = $dokumen->replicate(['number', 'status', 'posted_by', 'posted_at', 'voided_by', 'voided_at', 'reversal_date', 'void_reason', 'source_app', 'source_ref']);
             $baru->forceFill(['status' => 'draft', 'created_by' => $oleh->id, 'copied_from_id' => $dokumen->id])->save();
             if (method_exists($dokumen, 'lines')) {
-                $baru->lines()->createMany($dokumen->lines()->get()->map(fn ($l) => $l->replicate([$baru->getForeignKey()])->getAttributes())->all());
+                $baru->lines()->createMany($dokumen->lines()->get()->map(fn ($l) => $l->replicate([$baru->getForeignKey(), 'value', 'system_qty'])->getAttributes())->all());
             }
 
             return $baru;

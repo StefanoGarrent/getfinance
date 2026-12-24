@@ -81,6 +81,12 @@ trait Dokumen
         return self::jenis()->nama().' '.($this->number ?? 'draf #'.$this->id);
     }
 
+    /** Isi kolom jumlah di daftar. */
+    public function ringkas(): string
+    {
+        return angka($this->nilai());
+    }
+
     /** Alasan dokumen ini belum bisa dibatalkan, atau null. */
     public function penghalangBatal(): ?string
     {

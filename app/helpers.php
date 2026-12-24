@@ -26,7 +26,7 @@ function angka(?int $amount): string
 /** "2.50" menjadi "2,5" dan "3.00" menjadi "3". */
 function jumlah(string|int|float $qty): string
 {
-    return rtrim(rtrim(number_format((float) $qty, 2, ',', '.'), '0'), ',');
+    return rtrim(rtrim(number_format((float) $qty, 4, ',', '.'), '0'), ',');
 }
 
 /** 5550000 menjadi "Lima juta lima ratus lima puluh ribu rupiah". */

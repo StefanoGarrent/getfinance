@@ -1,6 +1,6 @@
 # Get Finance
 
-Pembukuan perusahaan: akun, saldo awal, jurnal, kas dan bank, tutup periode, dan laporan keuangan. Penjualan, pembelian, dan stok menyusul.
+Pembukuan perusahaan: akun, saldo awal, jurnal, kas dan bank, tutup periode, laporan keuangan, barang, gudang, dan stok dengan HPP rata-rata. Penjualan dan pembelian menyusul.
 
 Dibuat dengan Laravel 13, PHP 8.3 atau lebih baru, MariaDB 10.11 atau MySQL 8, Blade, Tailwind CSS, dan Alpine.js.
 
@@ -29,6 +29,7 @@ Data contoh: `php artisan db:seed --class=DemoSeeder` (ditolak di server).
 ## Aturan inti
 
 - Hanya `App\Services\Pembukuan` yang menulis jurnal. Jurnal tidak pernah diubah atau dihapus.
+- Hanya `App\Services\Persediaan` yang menggerakkan stok. Jumlah dihitung sebagai bilangan bulat per sepuluh ribu, tidak pernah float.
 - Dokumen berstatus draf, berlaku, atau batal. `App\Services\ProsesDokumen` memberlakukan, membatalkan, dan menyalin.
 - Memberlakukan, membatalkan, dan menutup periode berjalan bergantian dengan mengunci baris `settings.key = buku`.
 - Laba ditahan dihitung saat laporan dibuka, tanpa jurnal penutup. Tahun buku Januari sampai Desember.

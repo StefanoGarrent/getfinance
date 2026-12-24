@@ -8,6 +8,7 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Services\Pemeriksaan;
 use Database\Seeders\ChartOfAccountsSeeder;
+use Database\Seeders\StockDefaultsSeeder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
@@ -36,7 +37,7 @@ abstract class TestCase extends BaseTestCase
 
         $this->withoutVite();
         $this->travelTo('2026-12-23 09:00:00');
-        $this->seed(ChartOfAccountsSeeder::class);
+        $this->seed([ChartOfAccountsSeeder::class, StockDefaultsSeeder::class]);
         Setting::put('start_date', '2026-01-01');
         $this->admin = User::factory()->role('admin')->create(['name' => 'Dewi', 'username' => 'admin']);
         $this->finance = User::factory()->role('finance')->create(['name' => 'Rina', 'username' => 'rina']);

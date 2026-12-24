@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Jenis;
 use App\Models\Setting;
+use App\Support\Kuantitas;
 use Illuminate\Support\Facades\DB;
 
 /** Memastikan semua angka saling cocok. Dijalankan setiap malam dan di akhir tes. */
@@ -25,9 +26,48 @@ class Pemeriksaan
                 ->selectRaw('d.id, d.number, d.status, COUNT(CASE WHEN j.id IS NOT NULL AND j.reverses_id IS NULL THEN 1 END) as asal, COUNT(j.reverses_id) as balik')->get();
             foreach ($jumlah as $r) {
                 $harus = ['draft' => [0, 0], 'posted' => [1, 0], 'void' => [1, 1]][$r->status];
-                if ([(int) $r->asal, (int) $r->balik] !== $harus) {
+                // Dokumen stok tanpa nilai, misalnya pindah gudang, tidak punya jurnal.
+                $tanpaNilai = $jenis->berstok() && (int) $r->asal === 0 && $r->status !== 'draft';
+                if (! $tanpaNilai && [(int) $r->asal, (int) $r->balik] !== $harus) {
                     $masalah[] = "{$jenis->nama()} ".($r->number ?? "draf #{$r->id}").' tidak punya jurnal yang sesuai statusnya.';
                 }
+            }
+        }
+
+        return [...$masalah, ...$this->stok()];
+    }
+
+    /** Kartu stok, posisi barang, isi gudang, dan buku besar harus sama. @return array<int, string> */
+    private function stok(): array
+    {
+        $masalah = [];
+        $kartu = DB::table('stock_moves')->groupBy('item_id')->selectRaw('item_id, SUM(qty) as qty, SUM(value) as value')->get()->keyBy('item_id');
+        $gudang = DB::table('stock_levels')->groupBy('item_id')->selectRaw('item_id, SUM(qty) as qty')->pluck('qty', 'item_id');
+        foreach (DB::table('items')->get(['id', 'name', 'qty', 'value']) as $b) {
+            [$q, $v] = [Kuantitas::int($b->qty), (int) $b->value];
+            if ($q !== Kuantitas::int($kartu[$b->id]->qty ?? 0) || $v !== (int) ($kartu[$b->id]->value ?? 0) || $q !== Kuantitas::int($gudang[$b->id] ?? 0)) {
+                $masalah[] = "Stok {$b->name} tidak sama dengan kartu stoknya.";
+            }
+            if ($q === 0 && $v !== 0) {
+                $masalah[] = "Stok {$b->name} nol tetapi masih bernilai ".rupiah($v).'.';
+            }
+        }
+        $perGudang = DB::table('stock_moves')->groupBy('item_id', 'warehouse_id')->selectRaw('item_id, warehouse_id, SUM(qty) as qty')->get();
+        $isi = DB::table('stock_levels')->get()->mapWithKeys(fn ($r) => ["$r->item_id-$r->warehouse_id" => Kuantitas::int($r->qty)]);
+        foreach ($perGudang as $r) {
+            if (Kuantitas::int($r->qty) !== ($isi["$r->item_id-$r->warehouse_id"] ?? 0)) {
+                $masalah[] = "Isi gudang #{$r->warehouse_id} untuk barang #{$r->item_id} tidak sama dengan kartu stoknya.";
+            }
+        }
+
+        $nilai = DB::table('items as i')->join('item_categories as c', 'c.id', '=', 'i.category_id')->groupBy('c.inventory_account_id')
+            ->selectRaw('c.inventory_account_id as akun, SUM(i.value) as nilai')->pluck('nilai', 'akun');
+        $buku = DB::table('accounts as a')->leftJoin('journal_lines as l', 'l.account_id', '=', 'a.id')->where('a.control', 'inventory')->groupBy('a.id', 'a.code', 'a.name')
+            ->selectRaw('a.id, a.code, a.name, COALESCE(SUM(l.debit), 0) as d, COALESCE(SUM(l.credit), 0) as k')->get();
+        foreach ($buku as $a) {
+            $saldo = (int) $a->d - (int) $a->k;
+            if ($saldo !== (int) ($nilai[$a->id] ?? 0)) {
+                $masalah[] = "{$a->code} {$a->name} di buku besar ".rupiah($saldo).', sedangkan nilai stoknya '.rupiah((int) ($nilai[$a->id] ?? 0)).'.';
             }
         }
 

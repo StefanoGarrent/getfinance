@@ -1,9 +1,12 @@
 <?php
 
 use App\Http\Controllers\AkunController;
+use App\Http\Controllers\BarangController;
 use App\Http\Controllers\CariController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DokumenController;
+use App\Http\Controllers\GudangController;
+use App\Http\Controllers\KategoriController;
 use App\Http\Controllers\LampiranController;
 use App\Http\Controllers\LaporanController;
 use App\Http\Controllers\LogController;
@@ -46,11 +49,6 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::middleware('can:lihat-pembukuan')->group(function () {
         Route::get('/akun', [AkunController::class, 'index'])->name('akun.index');
         Route::get('/periode', [PeriodeController::class, 'index'])->name('periode');
-        Route::get('/cari', CariController::class)->name('cari');
-        Route::get('/laporan', [LaporanController::class, 'index'])->name('laporan.index');
-        Route::get('/laporan/{nama}', [LaporanController::class, 'show'])->name('laporan');
-        Route::get('/laporan/{nama}/cetak', [LaporanController::class, 'print'])->name('laporan.cetak');
-        Route::get('/laporan/{nama}/csv', [LaporanController::class, 'csv'])->name('laporan.csv');
     });
     Route::middleware('can:kelola-pembukuan')->group(function () {
         Route::get('/akun/baru', [AkunController::class, 'create'])->name('akun.create');
@@ -59,6 +57,33 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::put('/akun/{id}', [AkunController::class, 'update'])->name('akun.update');
         Route::delete('/akun/{id}', [AkunController::class, 'destroy'])->name('akun.destroy');
         Route::post('/periode', [PeriodeController::class, 'store'])->name('periode.store');
+        Route::get('/kategori', [KategoriController::class, 'index'])->name('kategori.index');
+        Route::get('/kategori/baru', [KategoriController::class, 'create'])->name('kategori.create');
+        Route::post('/kategori', [KategoriController::class, 'store'])->name('kategori.store');
+        Route::get('/kategori/{id}/edit', [KategoriController::class, 'edit'])->name('kategori.edit');
+        Route::put('/kategori/{id}', [KategoriController::class, 'update'])->name('kategori.update');
+        Route::delete('/kategori/{id}', [KategoriController::class, 'destroy'])->name('kategori.destroy');
+    });
+    // Laporan dan pencarian memeriksa hak tiap isinya sendiri.
+    Route::middleware('can:lihat-stok')->group(function () {
+        Route::get('/cari', CariController::class)->name('cari');
+        Route::get('/laporan', [LaporanController::class, 'index'])->name('laporan.index');
+        Route::get('/laporan/{nama}', [LaporanController::class, 'show'])->name('laporan');
+        Route::get('/laporan/{nama}/cetak', [LaporanController::class, 'print'])->name('laporan.cetak');
+        Route::get('/laporan/{nama}/csv', [LaporanController::class, 'csv'])->name('laporan.csv');
+        Route::get('/barang', [BarangController::class, 'index'])->name('barang.index');
+        Route::get('/barang/csv', [BarangController::class, 'csv'])->name('barang.csv');
+        Route::get('/barang/{id}', [BarangController::class, 'show'])->name('barang.show');
+        Route::get('/gudang', [GudangController::class, 'index'])->name('gudang.index');
+    });
+    Route::middleware('can:kelola-barang')->group(function () {
+        foreach (['barang' => BarangController::class, 'gudang' => GudangController::class] as $nama => $kelas) {
+            Route::get("/$nama/baru", [$kelas, 'create'])->name("$nama.create");
+            Route::post("/$nama", [$kelas, 'store'])->name("$nama.store");
+            Route::get("/$nama/{id}/edit", [$kelas, 'edit'])->name("$nama.edit");
+            Route::put("/$nama/{id}", [$kelas, 'update'])->name("$nama.update");
+            Route::delete("/$nama/{id}", [$kelas, 'destroy'])->name("$nama.destroy");
+        }
     });
     Route::delete('/periode', [PeriodeController::class, 'destroy'])->middleware('can:buka-periode')->name('periode.destroy');
 

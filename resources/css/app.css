@@ -21,6 +21,10 @@
 }
 
 @layer components {
+    .thin-scroll {
+        scrollbar-width: thin;
+        scrollbar-color: #d6c9b3 transparent;
+    }
     .card {
         @apply rounded-xl border border-line bg-white;
     }

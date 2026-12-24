@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ActivityLog;
 use App\Models\Journal;
 use App\Models\Setting;
+use App\Models\StockMove;
 use App\Services\Pembukuan;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -16,7 +17,12 @@ class PerusahaanController extends Controller
 {
     public function edit(): View
     {
-        return view('perusahaan', ['company' => Setting::company(), 'startDate' => Setting::startDate(), 'locked' => Journal::exists()]);
+        return view('perusahaan', ['company' => Setting::company(), 'startDate' => Setting::startDate(), 'locked' => $this->sudahAdaTransaksi()]);
+    }
+
+    private function sudahAdaTransaksi(): bool
+    {
+        return Journal::exists() || StockMove::exists();
     }
 
     public function update(Request $request, Pembukuan $buku): RedirectResponse
@@ -34,7 +40,7 @@ class PerusahaanController extends Controller
             $buku->kunci();
             $lama = Setting::whereIn('key', array_keys($data))->pluck('value', 'key')->all();
             if (($lama['start_date'] ?? null) !== $data['start_date']) {
-                if (Journal::exists()) {
+                if ($this->sudahAdaTransaksi()) {
                     throw ValidationException::withMessages(['start_date' => 'Tanggal mulai tidak bisa diganti karena sudah ada jurnal.']);
                 }
                 if (! str_ends_with($data['start_date'], '-01')) {

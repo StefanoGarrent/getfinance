@@ -10,7 +10,7 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        $this->call(ChartOfAccountsSeeder::class);
+        $this->call([ChartOfAccountsSeeder::class, StockDefaultsSeeder::class]);
 
         if (User::exists()) {
             return;

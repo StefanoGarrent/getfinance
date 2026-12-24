@@ -1,12 +1,16 @@
 @php
     use App\Models\Jenis;
     $slug = $jenis->slug(); $manage = auth()->user()->can($jenis->akses()[1]); $d = $document;
+    $post = auth()->user()->can($jenis->akses()[2]); $hpp = auth()->user()->can('lihat-hpp'); $stock = $jenis->berstok();
     $info = ['Tanggal' => tanggal($d->date)] + match ($jenis) {
         Jenis::Kas => [$d->masuk() ? 'Masuk ke' : 'Dibayar dari' => $d->cashAccount->label(), $d->masuk() ? 'Diterima dari' : 'Dibayar kepada' => $d->party ?: '-'],
         Jenis::Transfer => ['Dari' => $d->from->label(), 'Ke' => $d->to->label()] + ($d->fee ? ['Akun biaya' => $d->feeAccount->label()] : []),
+        Jenis::PindahGudang => ['Dari' => $d->fromWarehouse->name, 'Ke' => $d->toWarehouse->name],
+        Jenis::Penyesuaian => ['Gudang' => $d->warehouse->name] + ($hpp ? ['Akun lawan' => $d->account->label()] : []),
+        Jenis::StokAwal, Jenis::Opname => ['Gudang' => $d->warehouse->name],
         default => [],
     };
-    $kind = $jenis === Jenis::Kas ? ($d->masuk() ? 'Penerimaan' : 'Pembayaran') : $jenis->nama();
+    $kind = $jenis === Jenis::Penyesuaian ? ($d->masuk() ? 'Penambahan stok' : 'Pengurangan stok') : ($jenis === Jenis::Kas ? ($d->masuk() ? 'Penerimaan' : 'Pembayaran') : $jenis->nama());
 @endphp
 <x-layout :title="$d->number ?? 'Draf '.mb_strtolower($kind)" width="max-w-5xl" :back="[$jenis->nama(), route('dokumen.index', $slug)]">
     <x-slot:badge><x-status :document="$d" /></x-slot:badge>
@@ -15,7 +19,7 @@
         @unless ($d->isDraft())<a href="{{ route('dokumen.print', [$slug, $d->id]) }}" target="_blank" class="btn">Cetak</a>@endunless
         @if ($manage && $d->isDraft())
             <a href="{{ route('dokumen.edit', [$slug, $d->id]) }}" class="btn">Edit</a>
-            <form method="post" action="{{ route('dokumen.post', [$slug, $d->id]) }}">@csrf<button class="btn btn-primary">Berlakukan</button></form>
+            @if ($post)<form method="post" action="{{ route('dokumen.post', [$slug, $d->id]) }}">@csrf<button class="btn btn-primary">Berlakukan</button></form>@endif
         @endif
     </x-slot:actions>
 
@@ -23,8 +27,10 @@
         <x-notice tone="error" role="alert">@foreach (array_unique($errors->all()) as $message)<p>{{ $message }}</p>@endforeach</x-notice>
     @endif
     @if ($d->isVoid())
-        <x-notice>Dibatalkan oleh {{ $d->voider->name }} pada {{ $d->voided_at->format('d/m/Y H:i') }}. Alasan: {{ $d->void_reason }}. Jurnal baliknya bertanggal {{ tanggal($d->reversal_date) }}.</x-notice>
+        <x-notice>Dibatalkan oleh {{ $d->voider->name }} pada {{ $d->voided_at->format('d/m/Y H:i') }}. Alasan: {{ $d->void_reason }}. {{ $stock ? 'Mutasi' : 'Jurnal' }} baliknya bertanggal {{ tanggal($d->reversal_date) }}.</x-notice>
     @endif
+
+    @if ($manage && ! $post && $d->isDraft())<x-notice>Draf ini menunggu diberlakukan oleh keuangan atau admin.</x-notice>@endif
 
     <div class="grid items-start gap-4 lg:grid-cols-3">
         <div class="min-w-0 space-y-4 lg:col-span-2">
@@ -33,12 +39,13 @@
                     <dl class="grid grow gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
                         @foreach ($info as $label => $value)<div><dt class="text-muted">{{ $label }}</dt><dd class="mt-0.5 font-medium break-words">{{ $value }}</dd></div>@endforeach
                     </dl>
-                    <div class="w-full border-t border-line pt-4"><p class="text-sm text-muted">Jumlah</p><p class="text-2xl font-semibold tracking-tight tabular-nums">{{ rupiah($d->nilai()) }}</p>@if ($d->memo)<p class="mt-1 text-sm">{{ $d->memo }}</p>@endif</div>
+                    <div class="w-full border-t border-line pt-4">@if (! $stock)<p class="text-sm text-muted">Jumlah</p><p class="text-2xl font-semibold tracking-tight tabular-nums">{{ rupiah($d->nilai()) }}</p>@elseif ($hpp && ! $d->isDraft() && $jenis !== Jenis::PindahGudang)<p class="text-sm text-muted">Nilai yang bergerak</p><p class="text-2xl font-semibold tracking-tight tabular-nums">{{ rupiah($d->nilai()) }}</p>@else<p class="text-2xl font-semibold tracking-tight">{{ $d->ringkas() }}</p>@endif
+                        @if ($d->memo)<p class="mt-1 text-sm">{{ $d->memo }}</p>@endif</div>
                 </div>
                 <div class="table-wrap border-t border-line"><x-document-lines :$jenis :$document /></div>
             </section>
 
-            @foreach ($d->journals as $j)
+            @foreach ($hpp ? $d->journals : [] as $j)
                 <section class="card overflow-hidden">
                     <h2 class="flex flex-wrap justify-between gap-x-4 px-5 py-3 text-sm"><span class="font-semibold">{{ $j->reverses_id ? 'Jurnal balik' : 'Jurnal' }}</span><span class="text-muted">{{ $j->number }}, {{ tanggal($j->date) }}</span></h2>
                     <div class="table-wrap border-t border-line"><table class="table">
@@ -81,11 +88,11 @@
                     </form>
                 </details>
             @endif
-            @if ($manage && $d->isPosted())
+            @if ($post && $d->isPosted())
                 <details class="card p-5" @if ($errors->has('reason')) open @endif>
                     <summary class="card-title cursor-pointer text-red-700">Batalkan dokumen</summary>
                     <form method="post" action="{{ route('dokumen.void', [$slug, $d->id]) }}" class="mt-3 space-y-3">@csrf
-                        <p class="text-sm text-muted">Aplikasi membuat jurnal balik. Dokumen asli dan alasannya tetap tersimpan.</p>
+                        <p class="text-sm text-muted">{{ $stock ? 'Stoknya dikembalikan dengan mutasi balik.' : 'Aplikasi membuat jurnal balik.' }} Dokumen asli dan alasannya tetap tersimpan.</p>
                         <x-input name="reason" label="Alasan" required maxlength="500" minlength="3" />
                         <button class="btn btn-danger">Batalkan dokumen</button>
                     </form>

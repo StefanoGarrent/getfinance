@@ -41,12 +41,14 @@ class DokumenController extends Controller
         $jenis = $this->jenis($slug, 'lihat');
         $rekening = match ($jenis) {
             Jenis::Kas => [['Jenis', 'Rekening', 'Pihak'], fn ($d) => [$d->masuk() ? 'Penerimaan' : 'Pembayaran', $d->cashAccount->label(), $d->party]],
+            Jenis::PindahGudang => [['Dari', 'Ke'], fn ($d) => [$d->fromWarehouse->name, $d->toWarehouse->name]],
+            Jenis::StokAwal, Jenis::Penyesuaian, Jenis::Opname => [['Gudang'], fn ($d) => [$d->warehouse->name]],
             Jenis::Transfer => [['Dari', 'Ke', 'Biaya'], fn ($d) => [$d->from->label(), $d->to->label(), $d->fee]],
             default => [[], fn () => []],
         };
 
         return $csv->download($slug, ['Tanggal', 'Nomor', ...$rekening[0], 'Keterangan', 'Status', 'Jumlah'], $this->daftar($request, $jenis)->lazy(500)
-            ->map(fn ($d) => [$d->date->format('d/m/Y'), $d->number ?? 'Draf', ...$rekening[1]($d), $d->memo, $d->statusName(), $d->nilai()]));
+            ->map(fn ($d) => [$d->date->format('d/m/Y'), $d->number ?? 'Draf', ...$rekening[1]($d), $d->memo, $d->statusName(), $jenis->berstok() ? $d->ringkas() : $d->nilai()]));
     }
 
     private function daftar(Request $request, Jenis $jenis): Builder
@@ -60,7 +62,7 @@ class DokumenController extends Controller
 
         return $jenis->model()::query()
             ->when(in_array($status, ['draft', 'posted', 'void'], true), fn ($q) => $q->where('status', $status))
-            ->when($jenis === Jenis::Kas && in_array($arah, ['in', 'out'], true), fn ($q) => $q->where('direction', $arah))
+            ->when(in_array($jenis, [Jenis::Kas, Jenis::Penyesuaian], true) && in_array($arah, ['in', 'out'], true), fn ($q) => $q->where('direction', $arah))
             ->when($dari, fn ($q) => $q->where('date', '>=', $dari->toDateString()))
             ->when($sampai, fn ($q) => $q->where('date', '<=', $sampai->toDateString()))
             ->when($cari !== '', function ($q) use ($cari, $jenis) {
@@ -71,6 +73,7 @@ class DokumenController extends Controller
             ->when($berbaris, fn ($q) => $q->withSum('lines', 'debit')->withSum('lines', 'credit'))
             ->when($jenis === Jenis::Kas, fn ($q) => $q->with('cashAccount'))
             ->when($jenis === Jenis::Transfer, fn ($q) => $q->with('from', 'to'))
+            ->when($jenis->berstok(), fn ($q) => $q->withCount('lines')->with($jenis === Jenis::PindahGudang ? ['fromWarehouse', 'toWarehouse'] : ['warehouse']))
             ->orderByDesc('date')->orderByDesc('id');
     }
 
@@ -78,7 +81,7 @@ class DokumenController extends Controller
     {
         $jenis = $this->jenis($slug, 'kelola');
         $dokumen = new ($jenis->model())(['date' => today()->toDateString(), 'status' => 'draft']);
-        if ($jenis === Jenis::Kas) {
+        if (in_array($jenis, [Jenis::Kas, Jenis::Penyesuaian], true)) {
             $dokumen->direction = $this->teks($request, 'arah') === 'in' ? 'in' : 'out';
         }
 
@@ -141,7 +144,7 @@ class DokumenController extends Controller
 
     public function post(Request $request, string $slug, int $id): RedirectResponse
     {
-        $jenis = $this->jenis($slug, 'kelola');
+        $jenis = $this->jenis($slug, 'berlakukan');
         $dokumen = $this->cari($jenis, $id);
         $this->proses->berlakukan($dokumen, $request->user());
 
@@ -150,7 +153,7 @@ class DokumenController extends Controller
 
     public function void(Request $request, string $slug, int $id): RedirectResponse
     {
-        $jenis = $this->jenis($slug, 'kelola');
+        $jenis = $this->jenis($slug, 'berlakukan');
         $data = $request->validate(['reason' => 'required|string|min:3|max:500']);
         $dokumen = $this->cari($jenis, $id);
         $this->proses->batalkan($dokumen, $data['reason'], $request->user());
@@ -180,7 +183,7 @@ class DokumenController extends Controller
         $dokumen = $this->formulir->simpan($jenis, $request, $request->user(), $id);
         $tujuan = redirect()->route('dokumen.show', [$jenis->slug(), $dokumen->id]);
 
-        if (! $request->boolean('post')) {
+        if (! $request->boolean('post') || ! $request->user()->can($jenis->akses()[2])) {
             return $tujuan->with('success', 'Draf disimpan.');
         }
 
@@ -214,7 +217,7 @@ class DokumenController extends Controller
     private function jenis(string $slug, string $perlu): Jenis
     {
         $jenis = Jenis::fromSlug($slug);
-        Gate::authorize($jenis->akses()[$perlu === 'lihat' ? 0 : 1]);
+        Gate::authorize($jenis->akses()[['lihat' => 0, 'kelola' => 1, 'berlakukan' => 2][$perlu]]);
 
         return $jenis;
     }
@@ -229,6 +232,9 @@ class DokumenController extends Controller
         return $jenis->model()::with(array_merge(['journals.lines.account', 'attachments', 'creator', 'poster', 'voider'], match ($jenis) {
             Jenis::Kas => ['cashAccount', 'lines.account'],
             Jenis::Transfer => ['from', 'to', 'feeAccount'],
+            Jenis::PindahGudang => ['fromWarehouse', 'toWarehouse', 'lines.item'],
+            Jenis::Penyesuaian => ['warehouse', 'account', 'lines.item'],
+            Jenis::StokAwal, Jenis::Opname => ['warehouse', 'lines.item'],
             default => ['lines.account'],
         }))->findOrFail($id);
     }

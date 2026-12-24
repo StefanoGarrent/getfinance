@@ -11,6 +11,10 @@ enum Jenis: string
     case Kas = 'cash_entry';
     case Transfer = 'cash_transfer';
     case SaldoAwal = 'opening_entry';
+    case StokAwal = 'opening_stock';
+    case PindahGudang = 'stock_transfer';
+    case Penyesuaian = 'stock_adjustment';
+    case Opname = 'stock_count';
 
     public function slug(): string
     {
@@ -19,6 +23,10 @@ enum Jenis: string
             self::Kas => 'kas',
             self::Transfer => 'transfer',
             self::SaldoAwal => 'saldo-awal',
+            self::StokAwal => 'stok-awal',
+            self::PindahGudang => 'pindah-gudang',
+            self::Penyesuaian => 'penyesuaian-stok',
+            self::Opname => 'stok-opname',
         };
     }
 
@@ -39,6 +47,10 @@ enum Jenis: string
             self::Kas => 'Kas masuk dan keluar',
             self::Transfer => 'Transfer antar rekening',
             self::SaldoAwal => 'Saldo awal',
+            self::StokAwal => 'Stok awal',
+            self::PindahGudang => 'Pindah gudang',
+            self::Penyesuaian => 'Penyesuaian stok',
+            self::Opname => 'Stok opname',
         };
     }
 
@@ -50,12 +62,26 @@ enum Jenis: string
             self::Kas => CashEntry::class,
             self::Transfer => CashTransfer::class,
             self::SaldoAwal => OpeningEntry::class,
+            self::StokAwal => OpeningStock::class,
+            self::PindahGudang => StockTransfer::class,
+            self::Penyesuaian => StockAdjustment::class,
+            self::Opname => StockCount::class,
         };
     }
 
-    /** Kemampuan [lihat, kelola]. */
+    /** Dokumen yang menggerakkan stok. */
+    public function berstok(): bool
+    {
+        return in_array($this, [self::StokAwal, self::PindahGudang, self::Penyesuaian, self::Opname], true);
+    }
+
+    /** Kemampuan [lihat, buat draf, berlakukan dan batalkan]. */
     public function akses(): array
     {
-        return ['lihat-pembukuan', 'kelola-pembukuan'];
+        return match ($this) {
+            self::PindahGudang => ['lihat-stok', 'kelola-barang', 'kelola-barang'],
+            self::Penyesuaian, self::Opname => ['lihat-penyesuaian', 'draf-penyesuaian', 'kelola-pembukuan'],
+            default => ['lihat-pembukuan', 'kelola-pembukuan', 'kelola-pembukuan'],
+        };
     }
 }

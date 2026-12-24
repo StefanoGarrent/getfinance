@@ -18,6 +18,11 @@ return [
         'buka-periode' => ['admin'],
         'kelola-pembukuan' => ['admin', 'finance'],
         'lihat-pembukuan' => ['admin', 'finance', 'viewer'],
+        'lihat-hpp' => ['admin', 'finance', 'viewer'],
+        'lihat-stok' => ['admin', 'finance', 'sales', 'purchasing', 'warehouse', 'viewer'],
+        'kelola-barang' => ['admin', 'finance', 'warehouse'],
+        'lihat-penyesuaian' => ['admin', 'finance', 'warehouse', 'viewer'],
+        'draf-penyesuaian' => ['admin', 'finance', 'warehouse'],
     ],
 
     'uang_maksimal' => 999_999_999_999_999,

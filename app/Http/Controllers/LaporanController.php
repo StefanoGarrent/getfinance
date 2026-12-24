@@ -3,29 +3,39 @@
 namespace App\Http\Controllers;
 
 use App\Models\Account;
+use App\Models\Item;
 use App\Models\Setting;
+use App\Models\Warehouse;
 use App\Services\Csv;
 use App\Services\Laporan;
+use App\Services\LaporanStok;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class LaporanController extends Controller
 {
+    /** alamat => [nama, penjelasan, kemampuan, saringan] */
     public const DAFTAR = [
-        'neraca' => ['Neraca', 'Posisi aset, kewajiban, dan ekuitas pada satu tanggal.'],
-        'laba-rugi' => ['Laba rugi', 'Pendapatan, beban, dan laba selama satu periode.'],
-        'arus-kas' => ['Arus kas', 'Dari mana uang masuk dan ke mana keluarnya.'],
-        'neraca-saldo' => ['Neraca saldo', 'Saldo awal, mutasi, dan saldo akhir semua akun.'],
-        'buku-besar' => ['Buku besar', 'Rincian transaksi satu akun, termasuk mutasi kas dan bank.'],
-        'jurnal' => ['Jurnal', 'Semua jurnal menurut tanggal.'],
+        'neraca' => ['Neraca', 'Posisi aset, kewajiban, dan ekuitas pada satu tanggal.', 'lihat-pembukuan', ['per']],
+        'laba-rugi' => ['Laba rugi', 'Pendapatan, beban, dan laba selama satu periode.', 'lihat-pembukuan', []],
+        'arus-kas' => ['Arus kas', 'Dari mana uang masuk dan ke mana keluarnya.', 'lihat-pembukuan', []],
+        'neraca-saldo' => ['Neraca saldo', 'Saldo awal, mutasi, dan saldo akhir semua akun.', 'lihat-pembukuan', []],
+        'buku-besar' => ['Buku besar', 'Rincian transaksi satu akun, termasuk mutasi kas dan bank.', 'lihat-pembukuan', ['akun']],
+        'jurnal' => ['Jurnal', 'Semua jurnal menurut tanggal.', 'lihat-pembukuan', []],
+        'kartu-stok' => ['Kartu stok', 'Barang masuk, keluar, dan sisanya, satu per satu.', 'lihat-stok', ['barang', 'gudang']],
+        'stok-gudang' => ['Stok per gudang', 'Jumlah setiap barang di setiap gudang.', 'lihat-stok', ['per']],
+        'nilai-persediaan' => ['Nilai persediaan', 'Jumlah, HPP rata-rata, dan nilai setiap barang.', 'lihat-hpp', ['per', 'gudang']],
     ];
 
-    public function __construct(private Laporan $laporan) {}
+    public function __construct(private Laporan $laporan, private LaporanStok $stok) {}
 
-    public function index(): View
+    public function index(Request $request): View
     {
-        return view('laporan.index', ['reports' => self::DAFTAR]);
+        return view('laporan.index', ['groups' => collect(self::DAFTAR)->filter(fn ($l) => $request->user()->can($l[2]))
+            ->groupBy(fn ($l, $nama) => in_array($nama, ['kartu-stok', 'stok-gudang', 'nilai-persediaan'], true) ? 'Persediaan' : 'Keuangan', preserveKeys: true)]);
     }
 
     public function show(Request $request, string $nama): View
@@ -45,9 +55,9 @@ class LaporanController extends Controller
         [$isi] = $this->hitung($request, $nama);
 
         return $csv->download($nama, [$isi['judul'], $isi['periode']], (function () use ($isi) {
-            yield array_map(fn (string $k) => ltrim($k, '#'), $isi['kolom']);
+            yield array_map(fn (string $k) => ltrim($k, '#~'), $isi['kolom']);
             foreach ($isi['baris'] as $baris) {
-                yield $baris['sel'];
+                yield array_map(fn ($sel, $i) => $sel !== null && ($isi['kolom'][$i][0] ?? '') === '~' ? (float) $sel : $sel, $baris['sel'], array_keys($baris['sel']));
             }
         })());
     }
@@ -56,27 +66,42 @@ class LaporanController extends Controller
     private function hitung(Request $request, string $nama): array
     {
         abort_unless(isset(self::DAFTAR[$nama]), 404);
+        [, , $kemampuan, $pakai] = self::DAFTAR[$nama];
+        Gate::authorize($kemampuan);
+
         $sampai = $this->tanggal($request, 'to') ?? today()->toImmutable();
         $dari = $this->tanggal($request, 'from') ?? $sampai->startOfMonth();
         if ($dari->gt($sampai)) {
             [$dari, $sampai] = [$sampai, $dari];
         }
-        $saringan = ['from' => $dari, 'to' => $sampai, 'accounts' => null, 'account' => null];
-
-        if ($nama === 'buku-besar') {
-            $semua = Account::where('is_postable', true)->orderBy('code')->get();
-            $id = $this->teks($request, 'account_id');
-            $akun = $id === '' ? $semua->firstOrFail() : ($semua->firstWhere('id', (int) $id) ?? abort(404));
-
-            return [$this->laporan->bukuBesar($akun, $dari, $sampai), ['accounts' => $semua, 'account' => $akun] + $saringan];
-        }
+        $pilih = fn (string $jenis, string $kunci, callable $daftar) => in_array($jenis, $pakai, true) ? $this->pilihan($request, $kunci, $daftar()) : [null, null];
+        [$akunSemua, $akun] = $pilih('akun', 'account_id', fn () => Account::where('is_postable', true)->orderBy('code')->get());
+        [$barangSemua, $barang] = $pilih('barang', 'item_id', fn () => Item::where('kind', 'goods')->orderBy('name')->get());
+        [$gudangSemua, $gudang] = $pilih('gudang', 'warehouse_id', fn () => Warehouse::orderBy('name')->get());
+        $akun ??= $akunSemua?->firstOrFail();
+        $barang ??= $barangSemua?->first();
 
         return [match ($nama) {
             'neraca' => $this->laporan->neraca($sampai),
             'laba-rugi' => $this->laporan->labaRugi($dari, $sampai),
             'arus-kas' => $this->laporan->arusKas($dari, $sampai),
             'neraca-saldo' => $this->laporan->neracaSaldo($dari, $sampai),
+            'buku-besar' => $this->laporan->bukuBesar($akun, $dari, $sampai),
             'jurnal' => $this->laporan->jurnalUmum($dari, $sampai),
-        }, $saringan];
+            'kartu-stok' => $this->stok->kartu($barang, $gudang, $dari, $sampai, $request->user()->can('lihat-hpp')),
+            'stok-gudang' => $this->stok->perGudang($sampai),
+            'nilai-persediaan' => $this->stok->nilai($sampai, $gudang),
+        }, [
+            'from' => $dari, 'to' => $sampai, 'single' => in_array('per', $pakai, true), 'accounts' => $akunSemua, 'account' => $akun,
+            'items' => $barangSemua, 'item' => $barang, 'warehouses' => $gudangSemua, 'warehouse' => $gudang,
+        ]];
+    }
+
+    /** @return array{0: Collection, 1: mixed} semua pilihan dan yang dipilih */
+    private function pilihan(Request $request, string $kunci, $semua): array
+    {
+        $id = $this->teks($request, $kunci);
+
+        return [$semua, $id === '' ? null : ($semua->firstWhere('id', (int) $id) ?? abort(404))];
     }
 }

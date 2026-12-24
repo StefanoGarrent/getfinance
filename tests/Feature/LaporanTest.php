@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\LaporanController;
 use App\Models\Account;
 use App\Models\Setting;
 use App\Services\Laporan;
@@ -92,7 +93,7 @@ class LaporanTest extends TestCase
     public function test_pages_print_csv_and_strange_input(): void
     {
         $this->duaTahun();
-        foreach (['neraca', 'laba-rugi', 'arus-kas', 'neraca-saldo', 'buku-besar', 'jurnal'] as $nama) {
+        foreach (array_keys(LaporanController::DAFTAR) as $nama) {
             foreach (['', '/cetak', '/csv'] as $akhir) {
                 $this->get("/laporan/$nama$akhir?from=2026-01-01&to=2026-12-31")->assertOk();
             }

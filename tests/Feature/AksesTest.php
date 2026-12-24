@@ -35,12 +35,15 @@ class AksesTest extends TestCase
     {
         $catatan = $this->catat('kas', $this->dataKas('in', '2026-03-01', ['4101' => 1000]));
         $pages = [
-            'lihat' => ['/akun', '/periode', '/laporan', '/laporan/neraca', '/laporan/neraca/cetak', '/laporan/neraca/csv', '/cari?q=KM', '/dokumen/kas', '/dokumen/kas/csv', "/dokumen/kas/{$catatan->id}", "/dokumen/kas/{$catatan->id}/cetak"],
-            'kelola' => ['/dokumen/kas/baru', '/dokumen/transfer/baru', '/dokumen/jurnal-umum/baru', '/dokumen/saldo-awal/baru', '/akun/baru', '/akun/'.$this->akun('6101').'/edit'],
+            'semua' => ['/laporan', '/cari?q=KM', '/barang', '/gudang', '/laporan/kartu-stok', '/laporan/stok-gudang', '/dokumen/pindah-gudang'],
+            'barang' => ['/barang/baru', '/gudang/baru', '/dokumen/pindah-gudang/baru', '/dokumen/penyesuaian-stok/baru', '/dokumen/stok-opname/baru'],
+            'lihat' => ['/akun', '/periode', '/laporan/neraca', '/laporan/nilai-persediaan', '/laporan/neraca/cetak', '/laporan/neraca/csv', '/dokumen/kas', '/dokumen/stok-awal', '/dokumen/kas/csv', "/dokumen/kas/{$catatan->id}", "/dokumen/kas/{$catatan->id}/cetak"],
+            'kelola' => ['/dokumen/kas/baru', '/dokumen/transfer/baru', '/dokumen/jurnal-umum/baru', '/dokumen/saldo-awal/baru', '/dokumen/stok-awal/baru', '/kategori', '/akun/baru', '/akun/'.$this->akun('6101').'/edit'],
             'admin' => ['/pengguna', '/pengguna/baru', '/perusahaan', '/log'],
         ];
         $gudang = User::factory()->role('warehouse')->create();
-        $boleh = [[$this->admin, ['lihat', 'kelola', 'admin']], [$this->finance, ['lihat', 'kelola']], [$this->viewer, ['lihat']], [$gudang, []]];
+        $boleh = [[$this->admin, ['semua', 'barang', 'lihat', 'kelola', 'admin']], [$this->finance, ['semua', 'barang', 'lihat', 'kelola']], [$this->viewer, ['semua', 'lihat']], [$gudang, ['semua', 'barang']],
+            [User::factory()->role('sales')->create(), ['semua']]];
 
         foreach ($boleh as [$user, $groups]) {
             $this->actingAs($user)->get('/')->assertOk();
@@ -53,6 +56,7 @@ class AksesTest extends TestCase
             }
         }
 
+        $this->actingAs($gudang)->get('/cari?q=KM')->assertDontSee($catatan->number);
         $this->actingAs($this->viewer);
         $this->post('/dokumen/kas', $this->dataKas('in', '2026-03-01', ['4101' => 1000]))->assertForbidden();
         $this->post("/dokumen/kas/{$catatan->id}/batalkan", ['reason' => 'coba'])->assertForbidden();
