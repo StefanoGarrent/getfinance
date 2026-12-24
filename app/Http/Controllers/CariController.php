@@ -17,6 +17,7 @@ class CariController extends Controller
             ->filter(fn (Jenis $j) => $request->user()->can($j->akses()[0]))
             ->flatMap(fn (Jenis $j) => $j->model()::where(fn ($q) => $q->where('number', 'like', $seperti)->orWhere('memo', 'like', $seperti)
                 ->when($j === Jenis::Kas, fn ($q) => $q->orWhere('party', 'like', $seperti))
+                ->when($j === Jenis::Aset, fn ($q) => $q->orWhere('name', 'like', $seperti))
                 ->when($j->sisi(), fn ($q) => $q->orWhereHas('contact', fn ($q) => $q->where('name', 'like', $seperti))))->orderByDesc('date')->orderByDesc('id')->limit(25)->get())
             ->sortByDesc('date')->take(50);
 

@@ -17,6 +17,8 @@
         @endif
         @if ($jenis->berstok())
             @include('dokumen.form-stok')
+        @elseif ($jenis->aset())
+            @include('dokumen.form-aset')
         @else
         <div class="grid gap-x-5 gap-y-4 p-5 sm:grid-cols-2 {{ $kas ? 'lg:grid-cols-3' : '' }}">
             @if ($jenis === Jenis::SaldoAwal)

@@ -88,7 +88,13 @@ class Account extends Model
             }
         }
 
-        return DB::table('payments')->where('discount_account_id', $this->id)->exists();
+        foreach (['payments' => ['discount_account_id'], 'assets' => ['asset_account_id', 'accumulated_account_id', 'expense_account_id', 'offset_account_id'], 'asset_disposals' => ['cash_account_id', 'result_account_id']] as $table => $columns) {
+            if (DB::table($table)->where(fn ($q) => array_map(fn ($c) => $q->orWhere($c, $this->id), $columns))->exists()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** Akun yang boleh dipilih di dokumen biasa. */

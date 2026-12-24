@@ -221,6 +221,21 @@ Alpine.data('matcher', (book, bank) => ({
     money(value) { return (value < 0 ? '-' : '') + 'Rp ' + (grouped(Math.abs(value)) || 0); },
 }));
 
+/** Anggaran 12 bulan satu akun. */
+Alpine.data('budget', (months) => ({
+    months: months.map(digits),
+    yearly: '',
+    type(event) { return formatInput(event.target); },
+    total() { return this.months.reduce((sum, month) => sum + Number(month || 0), 0); },
+    spread() {
+        const year = Number(this.yearly || 0);
+        const part = Math.floor(year / 12);
+        this.months = this.months.map((_, i) => String(i === 11 ? year - part * 11 : part));
+    },
+    init() { this.yearly = String(this.total() || ''); this.$refs.year.value = grouped(this.yearly); },
+    grouped,
+}));
+
 /** Kelompok menu yang bisa dilipat. Kelompok halaman yang sedang dibuka selalu tampil. */
 Alpine.data('menuGroup', (name, here) => ({
     show: true,

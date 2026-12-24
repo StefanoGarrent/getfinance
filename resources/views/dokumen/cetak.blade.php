@@ -15,6 +15,8 @@
         @elseif ($kas)<p>{{ $d->masuk() ? 'Diterima dari' : 'Dibayar kepada' }}: {{ $d->party ?: '-' }}</p><p>Rekening: {{ $d->cashAccount->name }}</p>
         @elseif ($jenis === Jenis::PindahGudang)<p>Dari: {{ $d->fromWarehouse->name }}</p><p>Ke: {{ $d->toWarehouse->name }}</p>
         @elseif ($jenis->berstok())<p>Gudang: {{ $d->warehouse->name }}</p>
+        @elseif ($jenis === Jenis::Aset)<p>Aset: {{ $d->name }}</p><p>Diperoleh: {{ tanggal($d->acquired_on) }}</p><p>Akun: {{ $d->assetAccount->label() }}</p>
+        @elseif ($jenis === Jenis::Pelepasan)<p>Aset: {{ $d->asset->label() }}</p>
         @elseif ($jenis === Jenis::Transfer)<p>Dari: {{ $d->from->name }}</p><p>Ke: {{ $d->to->name }}</p>@endif
         @if ($d->memo)<p>Keterangan: {{ $d->memo }}</p>@endif
     </div>

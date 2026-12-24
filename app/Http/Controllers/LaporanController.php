@@ -7,6 +7,7 @@ use App\Models\Contact;
 use App\Models\Item;
 use App\Models\Setting;
 use App\Models\Warehouse;
+use App\Services\AsetTetap;
 use App\Services\Laporan;
 use App\Services\LaporanDagang;
 use App\Services\LaporanStok;
@@ -29,6 +30,8 @@ class LaporanController extends Controller
         'neraca-saldo' => ['Neraca saldo', 'Saldo awal, mutasi, dan saldo akhir semua akun.', 'lihat-pembukuan', []],
         'buku-besar' => ['Buku besar', 'Rincian transaksi satu akun, termasuk mutasi kas dan bank.', 'lihat-pembukuan', ['akun']],
         'jurnal' => ['Jurnal', 'Semua jurnal menurut tanggal.', 'lihat-pembukuan', []],
+        'anggaran' => ['Anggaran dan realisasi', 'Pendapatan dan beban dibanding anggarannya.', 'lihat-pembukuan', []],
+        'daftar-aset' => ['Daftar aset tetap', 'Harga perolehan, akumulasi penyusutan, dan nilai buku setiap aset.', 'lihat-pembukuan', ['per']],
         'umur-piutang' => ['Umur piutang', 'Tagihan pelanggan yang belum lunas menurut lama lewat jatuh tempo.', 'lihat-penjualan', ['per']],
         'kartu-piutang' => ['Kartu piutang', 'Faktur, pembayaran, dan retur satu pelanggan.', 'lihat-penjualan', ['pelanggan']],
         'penjualan-pelanggan' => ['Penjualan per pelanggan', 'Penjualan dan retur setiap pelanggan.', 'lihat-penjualan', []],
@@ -114,6 +117,8 @@ class LaporanController extends Controller
             'neraca-saldo' => $this->laporan->neracaSaldo($dari, $sampai),
             'buku-besar' => $this->laporan->bukuBesar($akun, $dari, $sampai),
             'jurnal' => $this->laporan->jurnalUmum($dari, $sampai),
+            'anggaran' => $this->laporan->anggaran($dari, $sampai),
+            'daftar-aset' => app(AsetTetap::class)->daftar($sampai, $this->laporan),
             'kartu-stok' => $this->stok->kartu($barang, $gudang, $dari, $sampai, $hpp),
             'stok-gudang' => $this->stok->perGudang($sampai),
             'nilai-persediaan' => $this->stok->nilai($sampai, $gudang),

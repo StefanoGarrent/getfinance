@@ -217,6 +217,56 @@ class Laporan
         return ($akun->isDebitNormal() ? 1 : -1) * ((int) $r->d - (int) $r->k);
     }
 
+    /** Saldo setiap akun pada satu tanggal, menurut sisi normalnya. @return Collection<int, int> */
+    public function saldoSemua(CarbonImmutable $per): Collection
+    {
+        $saldo = $this->bersih(null, $per);
+
+        return $this->akun()->map(fn (Account $a) => ($a->isDebitNormal() ? 1 : -1) * ($saldo[$a->id] ?? 0));
+    }
+
+    /** Realisasi satu akun laba rugi, Januari sampai Desember. @return array<int, int> */
+    public function labaRugiPerBulan(int $tahun, Account $akun): array
+    {
+        $dari = CarbonImmutable::create($tahun, 1, 1);
+        $isi = $this->jurnal($dari, $dari->endOfYear())->where('l.account_id', $akun->id)->groupByRaw('MONTH(j.date)')->selectRaw('MONTH(j.date) as b, SUM(l.debit) as d, SUM(l.credit) as k')->get()->keyBy('b');
+
+        return array_map(fn ($b) => ($akun->isDebitNormal() ? 1 : -1) * ((int) ($isi[$b]->d ?? 0) - (int) ($isi[$b]->k ?? 0)), range(1, 12));
+    }
+
+    /** Anggaran dibanding realisasi, dalam bulan penuh. Selisih positif berarti lebih baik dari anggaran. */
+    public function anggaran(CarbonImmutable $dari, CarbonImmutable $sampai): array
+    {
+        [$dari, $sampai] = [$dari->startOfMonth(), $sampai->endOfMonth()->startOfDay()];
+        $nyata = $this->bersih($dari, $sampai);
+        $rencana = DB::table('budgets')->whereBetween('month', [$dari->format('Y-m'), $sampai->format('Y-m')])->groupBy('account_id')->selectRaw('account_id, SUM(amount) as n')->pluck('n', 'account_id');
+        $baris = [];
+        $total = [];
+        $sel = fn (string $nama, int $a, int $r, bool $beban) => [$nama, $a, $r, $beban ? $a - $r : $r - $a, $a ? round($r / $a * 100, 1) : null];
+        foreach (['pendapatan', 'hpp', 'beban', 'pendapatan_lain', 'beban_lain'] as $kelompok) {
+            [$nama, $jenis] = Account::GROUPS[$kelompok];
+            $beban = $jenis === 'beban';
+            $isi = [];
+            $total[$kelompok] = [0, 0];
+            foreach ($this->akun()->where('group', $kelompok)->where('is_postable', true) as $akun) {
+                [$a, $r] = [(int) ($rencana[$akun->id] ?? 0), ($beban ? 1 : -1) * ($nyata[$akun->id] ?? 0)];
+                if ($a !== 0 || $r !== 0) {
+                    $isi[] = $this->baris($sel($akun->label(), $a, $r, $beban), 1, $this->tautan($akun, $dari, $sampai));
+                    $total[$kelompok] = [$total[$kelompok][0] + $a, $total[$kelompok][1] + $r];
+                }
+            }
+            if ($isi !== []) {
+                array_push($baris, $this->judul($nama), ...$isi, ...[$this->total($sel('Total '.mb_strtolower($nama), ...[...$total[$kelompok], $beban]))]);
+            }
+        }
+        $laba = array_map(fn ($i) => $total['pendapatan'][$i] - $total['hpp'][$i] - $total['beban'][$i] + $total['pendapatan_lain'][$i] - $total['beban_lain'][$i], [0, 1]);
+        if ($baris !== []) {
+            $baris[] = $this->total($sel('Laba bersih', $laba[0], $laba[1], false));
+        }
+
+        return ['judul' => 'Anggaran dan realisasi', 'periode' => $this->rentang($dari, $sampai).', selisih minus berarti lebih buruk dari anggaran', 'kolom' => ['Akun', '#Anggaran', '#Realisasi', '#Selisih', '~Tercapai %'], 'baris' => $baris, 'total' => ['anggaran' => $laba[0], 'realisasi' => $laba[1]]];
+    }
+
     /** Pendapatan dan beban 12 bulan terakhir, untuk grafik. */
     public function perBulan(CarbonImmutable $sampai): Collection
     {

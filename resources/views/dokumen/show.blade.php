@@ -5,6 +5,9 @@
     $info = ['Tanggal' => tanggal($d->date)] + match ($jenis) {
         Jenis::Kas => [$d->masuk() ? 'Masuk ke' : 'Dibayar dari' => $d->cashAccount->label(), $d->masuk() ? 'Diterima dari' : 'Dibayar kepada' => $d->party ?: '-'],
         Jenis::Transfer => ['Dari' => $d->from->label(), 'Ke' => $d->to->label()] + ($d->fee ? ['Akun biaya' => $d->feeAccount->label()] : []),
+        Jenis::Aset => ['Tanggal diperoleh' => tanggal($d->acquired_on), 'Nama' => $d->name, 'Akun' => $d->assetAccount->label(), 'Penyusutan' => $d->life_months ? $d->life_months.' bulan sejak '.$d->starts_on->translatedFormat('F Y') : 'Tidak disusutkan']
+            + ($d->location ? ['Lokasi' => $d->location] : []) + [$d->offset_account_id ? 'Dibayar dari' : 'Asal' => $d->offsetAccount?->label() ?? 'Sudah ada di buku'],
+        Jenis::Pelepasan => ['Aset' => $d->asset->label(), 'Akun laba rugi' => $d->resultAccount->label()] + ($d->cashAccount ? ['Masuk ke' => $d->cashAccount->label()] : []),
         Jenis::PindahGudang => ['Dari' => $d->fromWarehouse->name, 'Ke' => $d->toWarehouse->name],
         Jenis::Penyesuaian => ['Gudang' => $d->warehouse->name] + ($hpp ? ['Akun lawan' => $d->account->label()] : []),
         Jenis::StokAwal, Jenis::Opname => ['Gudang' => $d->warehouse->name],
@@ -53,6 +56,7 @@
             <form method="post" action="{{ route('dokumen.close', [$slug, $d->id]) }}">@csrf<button class="btn">{{ $d->closed_at ? 'Buka lagi' : 'Tutup pesanan' }}</button></form>
         @endif
         @foreach ($trade ? $next : [] as $label => [, $url])<a href="{{ $url }}" class="btn {{ $loop->last && $label !== 'Retur' ? 'btn-primary' : '' }}">{{ $label }}</a>@endforeach
+        @if ($manage && $jenis === Jenis::Aset && $d->isPosted() && ! $d->disposal())<a href="{{ route('dokumen.create', ['pelepasan-aset', 'aset' => $d->id]) }}" class="btn">Jual atau lepas</a>@endif
         @if ($manage && $d->isDraft())
             <a href="{{ route('dokumen.edit', [$slug, $d->id]) }}" class="btn">Edit</a>
             @if ($post)<form method="post" action="{{ route('dokumen.post', [$slug, $d->id]) }}">@csrf<button class="btn btn-primary">Berlakukan</button></form>@endif
@@ -66,6 +70,7 @@
         <x-notice>Dibatalkan oleh {{ $d->voider->name }} pada {{ $d->voided_at->format('d/m/Y H:i') }}. Alasan: {{ $d->void_reason }}. {{ $stock ? 'Mutasi' : 'Jurnal' }} baliknya bertanggal {{ tanggal($d->reversal_date) }}.</x-notice>
     @endif
 
+    @if ($jenis === Jenis::Aset && ($gone = $d->disposal()))<x-notice>Aset ini sudah dilepas pada {{ tanggal($gone->date) }}. <a class="link" href="{{ route('dokumen.show', ['pelepasan-aset', $gone->id]) }}">{{ $gone->number }}</a></x-notice>@endif
     @if ($manage && ! $post && $d->isDraft())<x-notice>Draf ini menunggu diberlakukan oleh keuangan atau admin.</x-notice>@endif
 
     <div class="grid items-start gap-4 lg:grid-cols-3">

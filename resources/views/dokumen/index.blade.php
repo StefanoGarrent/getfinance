@@ -21,6 +21,11 @@
     @if ($openingEquity !== null)
         <p class="mb-4 text-sm">Sisa di Ekuitas saldo awal: <span class="font-semibold tabular-nums">{{ rupiah($openingEquity) }}</span>. Sisanya harus nol setelah semua saldo awal, termasuk piutang, utang, dan stok, sudah diisi.</p>
     @endif
+    @if ($jenis === Jenis::Penyusutan && $manage)
+        @php $auto = (bool) \App\Models\Setting::find('susut_otomatis')?->value; @endphp
+        <form method="post" action="{{ route('susut.otomatis') }}" class="card mb-4 flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-sm">@csrf<input type="hidden" name="nyala" value="{{ $auto ? 0 : 1 }}">
+            <span>{{ $auto ? 'Penyusutan dicatat otomatis setelah bulan berakhir.' : 'Penyusutan dicatat satu per satu setiap bulan.' }}</span><button class="btn btn-sm">{{ $auto ? 'Matikan otomatis' : 'Jadikan otomatis' }}</button></form>
+    @elseif ($jenis === Jenis::Aset)<p class="mb-4 text-sm text-muted">Nilai buku semua aset ada di <a class="link" href="{{ route('laporan', 'daftar-aset') }}">Daftar aset tetap</a>.</p>@endif
     <div class="card overflow-hidden">
     <x-filters>
         @if ($kas || $adjust)
@@ -32,13 +37,13 @@
     </x-filters>
     @if ($documents->isNotEmpty())<x-document-cards :$documents />@endif
     <div class="table-wrap {{ $documents->isNotEmpty() ? 'max-sm:hidden' : '' }}"><table class="table table-hover">
-        <thead><tr><th>Tanggal</th><th>Nomor</th>@if ($kas)<th>Rekening</th><th>Pihak</th>@elseif ($transfer || $move)<th>Dari</th><th>Ke</th>@elseif ($stock)<th>Gudang</th>@endif<th>Keterangan</th><th>Status</th><th class="num">{{ $stock ? 'Isi' : 'Jumlah' }}</th></tr></thead>
+        <thead><tr><th>Tanggal</th><th>Nomor</th>@if ($kas)<th>Rekening</th><th>Pihak</th>@elseif ($transfer || $move)<th>Dari</th><th>Ke</th>@elseif ($stock)<th>Gudang</th>@elseif ($jenis === Jenis::Aset || $jenis === Jenis::Pelepasan)<th>Aset</th>@endif<th>Keterangan</th><th>Status</th><th class="num">{{ $stock ? 'Isi' : 'Jumlah' }}</th></tr></thead>
         <tbody>
         @forelse ($documents as $d)
             <tr>
                 <td class="whitespace-nowrap">{{ $d->date->format('d/m/Y') }}</td>
                 <td class="whitespace-nowrap"><a class="link" href="{{ route('dokumen.show', [$slug, $d->id]) }}">{{ $d->number ?? 'Draf' }}</a></td>
-                @if ($kas)<td>{{ $d->cashAccount->name }}</td><td>{{ $d->party ?: '-' }}</td>@elseif ($transfer)<td>{{ $d->from->name }}</td><td>{{ $d->to->name }}</td>@elseif ($move)<td>{{ $d->fromWarehouse->name }}</td><td>{{ $d->toWarehouse->name }}</td>@elseif ($stock)<td>{{ $d->warehouse->name }}</td>@endif
+                @if ($kas)<td>{{ $d->cashAccount->name }}</td><td>{{ $d->party ?: '-' }}</td>@elseif ($transfer)<td>{{ $d->from->name }}</td><td>{{ $d->to->name }}</td>@elseif ($move)<td>{{ $d->fromWarehouse->name }}</td><td>{{ $d->toWarehouse->name }}</td>@elseif ($stock)<td>{{ $d->warehouse->name }}</td>@elseif ($jenis === Jenis::Aset)<td>{{ $d->name }}</td>@elseif ($jenis === Jenis::Pelepasan)<td>{{ $d->asset->name }}</td>@endif
                 <td>{{ $d->memo ?: '-' }}</td><td><x-status :document="$d" /></td>
                 <td class="num {{ $kas && $d->masuk() ? 'text-green-800' : '' }} {{ $d->isVoid() ? 'text-muted line-through' : '' }}">{{ $kas || $adjust ? ($d->masuk() ? '+' : '−') : '' }} {{ $d->ringkas() }}</td>
             </tr>

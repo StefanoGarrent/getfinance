@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\Account;
+use App\Models\Asset;
+use App\Models\AssetDisposal;
 use App\Models\Item;
 use App\Models\Jenis;
 use App\Models\Setting;
@@ -11,6 +13,7 @@ use App\Models\StockAdjustmentLine;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Support\Kuantitas;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -49,13 +52,16 @@ class FormulirDokumen
     }
 
     /** Data pilihan untuk formulir. */
-    public function pilihan(Jenis $jenis): array
+    public function pilihan(Jenis $jenis, ?Model $dokumen = null): array
     {
         return match ($jenis) {
             Jenis::Jurnal => ['accounts' => Account::selectable()->get()],
             Jenis::Kas => ['accounts' => Account::selectable()->where('group', '!=', 'kas_bank')->get(), 'cashAccounts' => Account::cash()->where('is_active', true)->get()],
             Jenis::Transfer => ['cashAccounts' => Account::cash()->where('is_active', true)->get(), 'feeAccounts' => Account::selectable()->whereIn('group', ['beban', 'beban_lain'])->get()],
             Jenis::SaldoAwal => ['accounts' => $this->akunSaldoAwal(), 'startDate' => Setting::startDate()],
+            Jenis::Aset => ['accounts' => Account::selectable()->get(), 'offsets' => $this->akunPerolehan()->get()],
+            Jenis::Penyusutan => ['month' => $bulan = $dokumen?->exists ? $dokumen->date : AsetTetap::berikutnya(), 'plan' => $bulan ? AsetTetap::hitung($bulan) : collect()],
+            Jenis::Pelepasan => ['cashAccounts' => Account::cash()->where('is_active', true)->get(), 'accounts' => $this->akunHasilAset()->get(), 'assets' => Asset::posted()->whereNotIn('id', AssetDisposal::posted()->select('asset_id'))->orderBy('name')->get()],
             default => [
                 'warehouses' => Warehouse::active()->get(),
                 'items' => Item::stocked()->with('units')->get()->map(fn (Item $i) => ['id' => $i->id, 'label' => $i->label(), 'unit' => $i->unit, 'units' => $i->units->pluck('name')->all()]),
@@ -73,6 +79,7 @@ class FormulirDokumen
         $umum = ['memo' => 'nullable|string|max:500'];
         $tanggal = ['date' => 'required|date_format:Y-m-d|after:1999-12-31|before:'.today()->addYear()->toDateString()];
         $this->bersihkanBaris($request);
+        $akun = fn (Builder $q, mixed $id, string $isian, string $pesan) => $id && $q->whereKey($id)->exists() ? (int) $id : throw ValidationException::withMessages([$isian => $pesan]);
 
         switch ($jenis) {
             case Jenis::Jurnal:
@@ -112,6 +119,51 @@ class FormulirDokumen
                 $data['fee_account_id'] = $data['fee'] > 0 ? $data['fee_account_id'] : null;
 
                 return [$data, null];
+
+            case Jenis::Aset:
+                $lama = $request->input('mode') === 'lama';
+                $data = $request->validate($umum + ['mode' => 'required|in:baru,lama', 'name' => 'required|string|max:200', 'location' => 'nullable|string|max:150', 'acquired_on' => 'required|date_format:Y-m-d|after:1949-12-31|before_or_equal:today',
+                    'cost' => "required|{$uang}1", 'salvage' => "nullable|{$uang}0", 'opening_accumulated' => "nullable|{$uang}0", 'life_months' => 'required|integer|min:0|max:1200', 'starts_on' => 'nullable|date_format:Y-m',
+                    'asset_account_id' => 'required|integer', 'offset_account_id' => 'nullable|integer', 'expense_account_id' => 'nullable|integer', 'accumulated_account_id' => 'nullable|integer'],
+                    ['life_months.required' => 'Isi umurnya. Tulis 0 jika tidak disusutkan.', 'acquired_on.before_or_equal' => 'Tanggal diperoleh tidak boleh sesudah hari ini.']);
+                $tetap = fn () => Account::selectable()->where('group', 'aset_tetap');
+                $susut = (int) $data['life_months'] > 0;
+                $awal = $lama ? (int) ($data['opening_accumulated'] ?? 0) : 0;
+                $sisa = $susut ? (int) ($data['salvage'] ?? 0) : 0;
+                if ($sisa + $awal > (int) $data['cost']) {
+                    throw ValidationException::withMessages([$awal ? 'opening_accumulated' : 'salvage' => 'Nilai sisa dan akumulasi tidak boleh melebihi harga perolehan.']);
+                }
+                $mulai = $susut ? ($data['starts_on'] ?? substr($data['acquired_on'], 0, 7)).'-01' : null;
+                if ($mulai && $mulai < substr($data['acquired_on'], 0, 7).'-01') {
+                    throw ValidationException::withMessages(['starts_on' => 'Tidak boleh sebelum bulan aset diperoleh.']);
+                }
+                $aset = $akun($tetap(), $data['asset_account_id'], 'asset_account_id', 'Pilih akun aset tetap.');
+                $akumulasi = $susut || $awal ? $akun($tetap()->whereKeyNot($aset), $data['accumulated_account_id'] ?? null, 'accumulated_account_id', 'Pilih akun akumulasi, berbeda dari akun asetnya.') : null;
+
+                return [collect($data)->only('memo', 'name', 'location', 'acquired_on')->all() + [
+                    // Aset lama didaftarkan hari ini, supaya bisa dicatat walau bulan perolehannya sudah ditutup.
+                    'date' => $lama ? today()->toDateString() : $data['acquired_on'], 'cost' => (int) $data['cost'], 'salvage' => $sisa, 'opening_accumulated' => $awal, 'life_months' => (int) $data['life_months'], 'starts_on' => $mulai,
+                    'asset_account_id' => $aset, 'accumulated_account_id' => $akumulasi,
+                    'expense_account_id' => $susut ? $akun(Account::selectable()->whereIn('group', ['beban', 'hpp', 'beban_lain']), $data['expense_account_id'] ?? null, 'expense_account_id', 'Pilih akun beban penyusutan.') : null,
+                    'offset_account_id' => $lama ? null : $akun($this->akunPerolehan(), $data['offset_account_id'] ?? null, 'offset_account_id', 'Pilih rekening atau akun yang membayarnya.'),
+                ], null];
+
+            case Jenis::Penyusutan:
+                $data = $request->validate($umum + ['month' => 'required|date_format:Y-m']);
+                $bulan = CarbonImmutable::createFromFormat('!Y-m', $data['month'])->endOfMonth()->startOfDay();
+                if ($bulan->gt(today())) {
+                    throw ValidationException::withMessages(['month' => 'Penyusutan dicatat setelah bulannya berakhir.']);
+                }
+                $hitung = AsetTetap::hitung($bulan);
+
+                return [['date' => $bulan->toDateString(), 'memo' => $data['memo'] ?? null, 'total' => (int) $hitung->sum('jumlah')], $hitung->map(fn ($h) => ['asset_id' => $h->aset->id, 'amount' => $h->jumlah])->all()];
+
+            case Jenis::Pelepasan:
+                $data = $request->validate($umum + $tanggal + ['asset_id' => ['required', 'integer', Rule::exists('assets', 'id')->where('status', 'posted')], 'proceeds' => "nullable|{$uang}0", 'cash_account_id' => 'nullable|integer', 'result_account_id' => 'required|integer']);
+                $jual = (int) ($data['proceeds'] ?? 0);
+
+                return [collect($data)->only('date', 'memo', 'asset_id')->all() + ['proceeds' => $jual, 'cash_account_id' => $jual ? $akun(Account::cash()->where('is_active', true), $data['cash_account_id'] ?? null, 'cash_account_id', 'Pilih rekening yang menerima uangnya.') : null,
+                    'result_account_id' => $akun($this->akunHasilAset(), $data['result_account_id'], 'result_account_id', 'Akun ini tidak bisa dipakai di sini.')], null];
 
             case Jenis::SaldoAwal:
                 $mulai = Setting::startDate() ?? throw ValidationException::withMessages(['lines' => 'Atur dulu tanggal mulai pembukuan di Perusahaan.']);
@@ -190,6 +242,17 @@ class FormulirDokumen
         }
 
         return [$kepala, $hasil];
+    }
+
+    /** Pembayaran aset baru: kas, bank, atau utang. */
+    private function akunPerolehan(): Builder
+    {
+        return Account::selectable()->whereIn('group', ['kas_bank', 'aset_lancar', 'utang_lancar', 'utang_panjang', 'ekuitas']);
+    }
+
+    private function akunHasilAset(): Builder
+    {
+        return Account::selectable()->whereIn('group', ['pendapatan_lain', 'beban_lain', 'pendapatan', 'beban']);
     }
 
     private function akunPenyesuaian(): Builder

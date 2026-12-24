@@ -15,7 +15,8 @@
     }
     if ($user->can('lihat-pembukuan')) {
         $menu['Kas dan bank'] = ['Kas masuk dan keluar' => $doc('kas'), 'Transfer antar rekening' => $doc('transfer'), 'Rekonsiliasi bank' => $page('rekonsiliasi.index', 'rekonsiliasi.*')];
-        $menu['Buku besar'] = ['Jurnal umum' => $doc('jurnal-umum'), 'Daftar akun' => $page('akun.index', 'akun.*'), 'Saldo awal' => $doc('saldo-awal'), 'Tutup periode' => $page('periode', 'periode')];
+        $menu['Buku besar'] = ['Jurnal umum' => $doc('jurnal-umum'), 'Daftar akun' => $page('akun.index', 'akun.*'), 'Saldo awal' => $doc('saldo-awal'), 'Anggaran' => $page('anggaran.index', 'anggaran.*'), 'Tutup periode' => $page('periode', 'periode')];
+        $menu['Aset'] = ['Aset tetap' => $doc('aset'), 'Penyusutan' => $doc('penyusutan'), 'Pelepasan aset' => $doc('pelepasan-aset')];
     }
     if ($user->can('lihat-stok')) {
         $stock = ['Barang' => $page('barang.index', 'barang.*')];
@@ -31,7 +32,7 @@
     $settings = $user->can('kelola-pembukuan') ? ['Pajak' => $page('pajak.index', 'pajak.*'), 'Impor dari Excel' => $page('impor.index', 'impor.*')] : [];
     $settings += $user->can('kelola-pengguna') ? ['Perusahaan' => $page('perusahaan', 'perusahaan'), 'Pengguna' => $page('users.index', 'users.*'), 'Log aktivitas' => $page('log', 'log')] : [];
     $menu += $settings ? ['Pengaturan' => $settings] : [];
-    $icons = ['Dashboard' => 'dashboard', 'Kas masuk dan keluar' => 'cash', 'Transfer antar rekening' => 'transfer', 'Rekonsiliasi bank' => 'match', 'Jurnal umum' => 'journal', 'Daftar akun' => 'accounts', 'Saldo awal' => 'opening', 'Tutup periode' => 'lock', 'Laporan' => 'report', 'Impor dari Excel' => 'import', 'Pajak' => 'percent', 'Penawaran' => 'journal', 'Pesanan penjualan' => 'count', 'Pengiriman barang' => 'truck', 'Faktur penjualan' => 'invoice', 'Penerimaan pembayaran' => 'cash', 'Retur penjualan' => 'back', 'Pelanggan' => 'users', 'Pesanan pembelian' => 'count', 'Penerimaan barang' => 'box', 'Faktur pembelian' => 'invoice', 'Pembayaran ke pemasok' => 'cash', 'Retur pembelian' => 'back', 'Pemasok' => 'users', 'Barang' => 'box', 'Gudang' => 'warehouse', 'Kategori barang' => 'tag', 'Pindah gudang' => 'truck', 'Penyesuaian stok' => 'adjust', 'Stok opname' => 'count', 'Stok awal' => 'opening', 'Perusahaan' => 'company', 'Pengguna' => 'users', 'Log aktivitas' => 'log'];
+    $icons = ['Dashboard' => 'dashboard', 'Kas masuk dan keluar' => 'cash', 'Transfer antar rekening' => 'transfer', 'Rekonsiliasi bank' => 'match', 'Anggaran' => 'target', 'Aset tetap' => 'asset', 'Penyusutan' => 'decline', 'Pelepasan aset' => 'back', 'Jurnal umum' => 'journal', 'Daftar akun' => 'accounts', 'Saldo awal' => 'opening', 'Tutup periode' => 'lock', 'Laporan' => 'report', 'Impor dari Excel' => 'import', 'Pajak' => 'percent', 'Penawaran' => 'journal', 'Pesanan penjualan' => 'count', 'Pengiriman barang' => 'truck', 'Faktur penjualan' => 'invoice', 'Penerimaan pembayaran' => 'cash', 'Retur penjualan' => 'back', 'Pelanggan' => 'users', 'Pesanan pembelian' => 'count', 'Penerimaan barang' => 'box', 'Faktur pembelian' => 'invoice', 'Pembayaran ke pemasok' => 'cash', 'Retur pembelian' => 'back', 'Pemasok' => 'users', 'Barang' => 'box', 'Gudang' => 'warehouse', 'Kategori barang' => 'tag', 'Pindah gudang' => 'truck', 'Penyesuaian stok' => 'adjust', 'Stok opname' => 'count', 'Stok awal' => 'opening', 'Perusahaan' => 'company', 'Pengguna' => 'users', 'Log aktivitas' => 'log'];
 @endphp
 <!DOCTYPE html>
 <html lang="id">

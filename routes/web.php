@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AkunController;
+use App\Http\Controllers\AnggaranController;
 use App\Http\Controllers\BarangController;
 use App\Http\Controllers\CariController;
 use App\Http\Controllers\DashboardController;
@@ -18,11 +19,13 @@ use App\Http\Controllers\PeriodeController;
 use App\Http\Controllers\PerusahaanController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RekonsiliasiController;
+use App\Http\Controllers\SusutOtomatisController;
 use App\Http\Controllers\UserController;
 use App\Models\Jenis;
 use Illuminate\Support\Facades\Route;
 
 Route::pattern('id', '[0-9]{1,18}');
+Route::pattern('tahun', '20[0-9]{2}');
 Route::pattern('mutasi', '[0-9]{1,18}');
 Route::pattern('kelompok', '[0-9]{1,18}');
 
@@ -56,6 +59,7 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::middleware('can:lihat-pembukuan')->group(function () {
         Route::get('/akun', [AkunController::class, 'index'])->name('akun.index');
         Route::get('/periode', [PeriodeController::class, 'index'])->name('periode');
+        Route::get('/anggaran', [AnggaranController::class, 'index'])->name('anggaran.index');
         Route::get('/rekonsiliasi', [RekonsiliasiController::class, 'index'])->name('rekonsiliasi.index');
         Route::get('/rekonsiliasi/contoh', [RekonsiliasiController::class, 'template'])->name('rekonsiliasi.template');
         Route::get('/rekonsiliasi/{id}', [RekonsiliasiController::class, 'show'])->name('rekonsiliasi.show');
@@ -68,6 +72,10 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::put('/akun/{id}', [AkunController::class, 'update'])->name('akun.update');
         Route::delete('/akun/{id}', [AkunController::class, 'destroy'])->name('akun.destroy');
         Route::post('/periode', [PeriodeController::class, 'store'])->name('periode.store');
+        Route::get('/anggaran/{tahun}/{id}', [AnggaranController::class, 'edit'])->name('anggaran.edit');
+        Route::put('/anggaran/{tahun}/{id}', [AnggaranController::class, 'update'])->name('anggaran.update');
+        Route::post('/anggaran/{tahun}/salin', [AnggaranController::class, 'copy'])->name('anggaran.copy');
+        Route::post('/penyusutan-otomatis', SusutOtomatisController::class)->name('susut.otomatis');
         Route::post('/rekonsiliasi', [RekonsiliasiController::class, 'store'])->name('rekonsiliasi.store');
         Route::put('/rekonsiliasi/{id}', [RekonsiliasiController::class, 'update'])->name('rekonsiliasi.update');
         Route::delete('/rekonsiliasi/{id}', [RekonsiliasiController::class, 'destroy'])->name('rekonsiliasi.destroy');

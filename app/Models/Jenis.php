@@ -12,6 +12,9 @@ enum Jenis: string
     case Kas = 'cash_entry';
     case Transfer = 'cash_transfer';
     case SaldoAwal = 'opening_entry';
+    case Aset = 'asset';
+    case Penyusutan = 'depreciation';
+    case Pelepasan = 'asset_disposal';
     case StokAwal = 'opening_stock';
     case PindahGudang = 'stock_transfer';
     case Penyesuaian = 'stock_adjustment';
@@ -47,6 +50,9 @@ enum Jenis: string
             self::Kas => ['kas', 'Kas masuk dan keluar', CashEntry::class, $buku],
             self::Transfer => ['transfer', 'Transfer antar rekening', CashTransfer::class, $buku],
             self::SaldoAwal => ['saldo-awal', 'Saldo awal', OpeningEntry::class, $buku],
+            self::Aset => ['aset', 'Aset tetap', Asset::class, $buku],
+            self::Penyusutan => ['penyusutan', 'Penyusutan', Depreciation::class, $buku],
+            self::Pelepasan => ['pelepasan-aset', 'Pelepasan aset', AssetDisposal::class, $buku],
             self::StokAwal => ['stok-awal', 'Stok awal', OpeningStock::class, $buku],
             self::PindahGudang => ['pindah-gudang', 'Pindah gudang', StockTransfer::class, $gudang],
             self::Penyesuaian => ['penyesuaian-stok', 'Penyesuaian stok', StockAdjustment::class, $koreksi],
@@ -107,6 +113,11 @@ enum Jenis: string
         return in_array($this, [self::StokAwal, self::PindahGudang, self::Penyesuaian, self::Opname], true);
     }
 
+    public function aset(): bool
+    {
+        return in_array($this, [self::Aset, self::Penyusutan, self::Pelepasan], true);
+    }
+
     /** Sisi jual atau beli, atau null untuk dokumen lain. */
     public function sisi(): ?Sisi
     {
@@ -148,10 +159,10 @@ enum Jenis: string
         return $this->berstok() || in_array($this->tahap(), ['kirim', 'faktur', 'retur'], true);
     }
 
-    /** Boleh berlaku tanpa jurnal: pesanan, atau dokumen yang nilainya nol. */
+    /** Boleh berlaku tanpa jurnal: pesanan, aset yang nilainya sudah ada di buku, atau dokumen yang nilainya nol. */
     public function jurnalOpsional(): bool
     {
-        return $this->bergerak() || in_array($this->tahap(), ['pesanan', 'saldo'], true);
+        return $this->bergerak() || $this === self::Aset || in_array($this->tahap(), ['pesanan', 'saldo'], true);
     }
 
     /** Akun kendali yang boleh diisi dokumen ini. */

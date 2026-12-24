@@ -54,6 +54,8 @@ class DokumenController extends Controller
             Jenis::Kas => [['Jenis', 'Rekening', 'Pihak'], fn ($d) => [$d->masuk() ? 'Penerimaan' : 'Pembayaran', $d->cashAccount->label(), $d->party]],
             Jenis::PindahGudang => [['Dari', 'Ke'], fn ($d) => [$d->fromWarehouse->name, $d->toWarehouse->name]],
             Jenis::StokAwal, Jenis::Penyesuaian, Jenis::Opname => [['Gudang'], fn ($d) => [$d->warehouse->name]],
+            Jenis::Aset => [['Nama', 'Lokasi', 'Diperoleh', 'Akun'], fn ($d) => [$d->name, $d->location, $d->acquired_on->format('d/m/Y'), $d->assetAccount->label()]],
+            Jenis::Pelepasan => [['Aset'], fn ($d) => [$d->asset->label()]],
             Jenis::Transfer => [['Dari', 'Ke', 'Biaya'], fn ($d) => [$d->from->label(), $d->to->label(), $d->fee]],
             default => [[], fn () => []],
         };
@@ -125,6 +127,7 @@ class DokumenController extends Controller
                 $seperti = '%'.addcslashes($cari, '%_\\').'%';
                 $q->where(fn ($q) => $q->where('number', 'like', $seperti)->orWhere('memo', 'like', $seperti)
                     ->when($jenis === Jenis::Kas, fn ($q) => $q->orWhere('party', 'like', $seperti))
+                    ->when($jenis === Jenis::Aset, fn ($q) => $q->orWhere('name', 'like', $seperti))
                     ->when($jenis->sisi(), fn ($q) => $q->orWhereHas('contact', fn ($q) => $q->where('name', 'like', $seperti))));
             })
             ->when($jenis->sisi(), fn ($q) => $q->with('contact')->when($jenis->tahap() === 'kirim', fn ($q) => $q->withCount('lines')))
@@ -133,6 +136,8 @@ class DokumenController extends Controller
             ->when($berbaris, fn ($q) => $q->withSum('lines', 'debit')->withSum('lines', 'credit'))
             ->when($jenis === Jenis::Kas, fn ($q) => $q->with('cashAccount'))
             ->when($jenis === Jenis::Transfer, fn ($q) => $q->with('from', 'to'))
+            ->when($jenis === Jenis::Aset, fn ($q) => $q->with('assetAccount'))
+            ->when($jenis === Jenis::Pelepasan, fn ($q) => $q->with('asset'))
             ->when($jenis->berstok(), fn ($q) => $q->withCount('lines')->with($jenis === Jenis::PindahGudang ? ['fromWarehouse', 'toWarehouse'] : ['warehouse']))
             ->orderByDesc('date')->orderByDesc('id');
     }
@@ -146,6 +151,10 @@ class DokumenController extends Controller
         $dokumen = new ($jenis->model())(['date' => today()->toDateString(), 'status' => 'draft']);
         if (in_array($jenis, [Jenis::Kas, Jenis::Penyesuaian], true)) {
             $dokumen->direction = $this->teks($request, 'arah') === 'in' ? 'in' : 'out';
+        }
+
+        if ($jenis === Jenis::Pelepasan && ctype_digit($aset = $this->teks($request, 'aset'))) {
+            $dokumen->asset_id = (int) $aset;
         }
 
         return $this->form($jenis, $dokumen);
@@ -291,7 +300,7 @@ class DokumenController extends Controller
         }
 
         return view('dokumen.form', ['jenis' => $jenis, 'document' => $dokumen, 'lines' => $dokumen->exists && method_exists($dokumen, 'lines') ? $dokumen->lines()->get() : collect()]
-            + $this->formulir->pilihan($jenis));
+            + $this->formulir->pilihan($jenis, $dokumen));
     }
 
     private function jenis(string $slug, string $perlu): Jenis
@@ -312,6 +321,9 @@ class DokumenController extends Controller
         return $jenis->model()::with(array_merge(['journals.lines.account', 'attachments', 'creator', 'poster', 'voider'], match ($jenis) {
             Jenis::Kas => ['cashAccount', 'lines.account'],
             Jenis::Transfer => ['from', 'to', 'feeAccount'],
+            Jenis::Aset => ['assetAccount', 'accumulatedAccount', 'expenseAccount', 'offsetAccount'],
+            Jenis::Penyusutan => ['lines.asset'],
+            Jenis::Pelepasan => ['asset', 'cashAccount', 'resultAccount'],
             Jenis::PindahGudang => ['fromWarehouse', 'toWarehouse', 'lines.item'],
             Jenis::Penyesuaian => ['warehouse', 'account', 'lines.item'],
             Jenis::StokAwal, Jenis::Opname => ['warehouse', 'lines.item'],

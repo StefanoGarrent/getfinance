@@ -13,6 +13,10 @@
             ...($done ? [jumlah($l->system_qty), jumlah(bcsub($l->base_qty, $l->system_qty, 4)), ...($hpp ? [$l->value] : [])] : [])])],
         Jenis::Kas => [['Akun', 'Keterangan', '#Jumlah'], $document->lines->map(fn ($l) => [$l->account->label(), $l->memo, $l->amount])->push(['Total', '', $document->total])],
         Jenis::Transfer => [['Rincian', '#Jumlah'], collect([['Transfer', $document->amount], ['Biaya transfer', $document->fee], ['Total keluar', $document->amount + $document->fee]])],
+        Jenis::Aset => [['Rincian', '#Jumlah'], collect([['Harga perolehan', $document->cost], ['Nilai sisa', $document->salvage], ['Akumulasi penyusutan', $document->akumulasi()], ['Nilai buku', $document->cost - $document->akumulasi()]])],
+        Jenis::Penyusutan => [['Aset', '#Jumlah'], $document->lines->map(fn ($l) => [$l->asset->label(), $l->amount])->push(['Total', $document->total])],
+        Jenis::Pelepasan => [['Rincian', '#Jumlah'], collect([['Harga perolehan', $document->asset->cost], ['Akumulasi penyusutan', $done ? $document->accumulated : $document->asset->akumulasi()], ['Harga jual', $document->proceeds],
+            ...($done ? [[$document->hasil() < 0 ? 'Rugi' : 'Laba', abs($document->hasil())]] : [])])],
         Jenis::SaldoAwal => [['Akun', '#Debit', '#Kredit'], $document->lines->map(fn ($l) => [$l->account->label(), $l->debit, $l->credit])->push(['Total', (int) $document->lines->sum('debit'), (int) $document->lines->sum('credit')])],
         default => [['Akun', 'Keterangan', '#Debit', '#Kredit'], $document->lines->map(fn ($l) => [$l->account->label(), $l->memo, $l->debit, $l->credit])->push(['Total', '', (int) $document->lines->sum('debit'), (int) $document->lines->sum('credit')])],
     };

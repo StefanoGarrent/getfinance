@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Account;
+use App\Models\Asset;
 use App\Models\Jenis;
 use App\Models\Setting;
 use App\Models\ShipmentLine;
@@ -37,7 +38,16 @@ class Pemeriksaan
             }
         }
 
-        return [...$masalah, ...$this->stok(), ...$this->dagang(), ...Rekonsiliasi::periksa()];
+        return [...$masalah, ...$this->stok(), ...$this->dagang(), ...Rekonsiliasi::periksa(), ...$this->aset()];
+    }
+
+    /** @return array<int, string> */
+    private function aset(): array
+    {
+        $aset = Asset::posted()->get();
+        $susut = AsetTetap::disusutkan($aset->pluck('id')->all());
+
+        return $aset->filter(fn ($a) => $a->opening_accumulated + ($susut[$a->id] ?? 0) + $a->salvage > $a->cost)->map(fn ($a) => "Aset {$a->label()} disusutkan melebihi nilainya.")->values()->all();
     }
 
     /** Sisa tagihan, uang muka, dan barang antara harus sama dengan akunnya. @return array<int, string> */

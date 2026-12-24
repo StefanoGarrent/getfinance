@@ -9,6 +9,7 @@
         <a href="{{ route('laporan.cetak', [$name] + $query) }}" target="_blank" class="btn">Cetak</a>
     </x-slot:actions>
     @if (($report['seimbang'] ?? true) === false)<x-notice tone="error" role="alert">Laporan ini tidak seimbang. Hubungi pengelola aplikasi.</x-notice>@endif
+    @if (! empty($report['catatan']))<x-notice><p>Ada akun aset yang berbeda dengan daftar ini. Biasanya karena asetnya belum didaftarkan.</p>@foreach ($report['catatan'] as $c)<p>{{ $c }}</p>@endforeach</x-notice>@endif
     <div class="card overflow-hidden">
         <form method="get" class="flex flex-wrap items-center gap-2.5 border-b border-line p-3">
             @if ($accounts)<div class="w-full sm:w-64"><x-account-select name="account_id" :accounts="$accounts" :value="$account->id" aria-label="Akun" /></div>@endif
