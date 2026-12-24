@@ -3,6 +3,9 @@
 # Pemakaian: sh pasang.sh /lokasi/php
 cd "$(dirname "$0")/.." || exit 1
 PHP="${1:-php}"
+# Folder kosong tidak ikut di dalam paket.
+mkdir -p storage/logs storage/app/private storage/framework/views storage/framework/sessions storage/framework/cache/data
+chmod 600 .env
 {
     date
     "$PHP" -v | head -1

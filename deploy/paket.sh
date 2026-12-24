@@ -7,5 +7,5 @@ mkdir -p "$KELUAR"
 echo "$2" > public/versi.txt
 rm -f "$KELUAR/rilis.zip" bootstrap/cache/*.php
 zip -qr "$KELUAR/rilis.zip" app bootstrap config database/migrations database/seeders deploy lang public resources routes storage vendor artisan composer.json composer.lock \
-    -x 'public/hot' 'storage/app/private/*' 'storage/logs/*' 'storage/backups/*' 'storage/framework/views/*' 'storage/framework/sessions/*'
+    -x 'public/hot' 'storage/app/private/*' 'storage/logs/*' 'storage/backups/*' 'storage/framework/views/*' 'storage/framework/sessions/*' 'storage/framework/testing/*'
 sha256sum "$KELUAR/rilis.zip" | cut -d' ' -f1 > "$KELUAR/rilis.sha256"

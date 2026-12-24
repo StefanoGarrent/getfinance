@@ -44,3 +44,9 @@ Jenis dokumen baru: buat model dengan trait `Dokumen`, tambahkan ke enum `App\Mo
 | `php artisan app:periksa` | Memeriksa apakah semua angka saling cocok |
 | `php artisan app:backup` | Backup database dan lampiran |
 | `vendor/bin/pint` | Merapikan kode |
+
+## Live
+
+Situs: https://finance.academykira.com (Rumah Hosting, tanpa SSH). Setiap push ke `main` dites, dipaketkan, dikirim lewat FTP ke folder `masuk`, lalu dipasang oleh `deploy/perbarui.sh` di server. Jika gagal, versi sebelumnya dipakai lagi. Catatannya di `perbarui.log`.
+
+Setiap malam pukul 01.30 server menjalankan `app:periksa` dan `app:backup`; hasilnya di `storage/logs/malam.log`.
