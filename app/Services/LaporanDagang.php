@@ -7,6 +7,7 @@ use App\Models\Contact;
 use App\Models\Item;
 use App\Models\Jenis;
 use App\Models\Tax;
+use App\Models\Withholding;
 use App\Support\Kuantitas;
 use App\Support\Sisi;
 use Carbon\CarbonImmutable;
@@ -104,6 +105,32 @@ class LaporanDagang
 
         return ['judul' => 'Rekap PPN', 'periode' => tanggal($dari).' sampai '.tanggal($sampai), 'baris' => $baris, 'total' => $total + ['selisih' => $selisih],
             'kolom' => ['Nomor', 'Tanggal', 'Kontak', 'NPWP', 'Tarif', '#Nilai', '#Dasar pajak', '#PPN']];
+    }
+
+    /** PPh yang dipotong pelanggan (kredit pajak) dan yang kita potong dari pemasok (harus disetor). */
+    public function pph(CarbonImmutable $dari, CarbonImmutable $sampai): array
+    {
+        $tarif = Withholding::all()->keyBy('id');
+        [$a, $b] = [$dari->toDateString(), $sampai->toDateString()];
+        $baris = [];
+        $total = [];
+        foreach (Sisi::cases() as $sisi) {
+            $baris[] = ['jenis' => 'judul', 'sel' => [$sisi->jual() ? 'Dipotong pelanggan' : 'Dipotong dari pemasok, harus disetor'], 'tingkat' => 0, 'url' => null];
+            $q = fn () => DB::table('payments as d')->join('contacts as c', 'c.id', '=', 'd.contact_id')->where('d.kind', $sisi->value)->where('d.withheld', '>', 0)->select('d.*', 'c.name', 'c.npwp');
+            // Sama seperti rekap PPN: yang dibatalkan sesudah periodenya muncul sebagai pengurang di periode pembatalan.
+            $isi = Sisa::aktif($q(), 'd', $sampai)->where('d.date', '>=', $a)->get()->map(fn ($r) => [$r, $r->date, 1])
+                ->concat($q()->where('d.status', 'void')->where('d.date', '<', $a)->whereBetween('d.reversal_date', [$a, $b])->get()->map(fn ($r) => [$r, $r->reversal_date, -1]))->sortBy(fn ($r) => $r[1].$r[0]->number);
+            $jumlah = 0;
+            foreach ($isi as [$r, $tanggal, $tanda]) {
+                $t = $tarif[$r->withholding_id];
+                $baris[] = $this->baris([$r->number.($tanda < 0 ? '-BATAL' : ''), CarbonImmutable::parse($tanggal)->format('d/m/Y'), $r->name, $r->npwp, $t->name, $r->withholding_ref, $tanda * $t->dasar((int) $r->withheld), $tanda * (int) $r->withheld], route('dokumen.show', [Jenis::dari($sisi, 'bayar')->slug(), $r->id]));
+                $jumlah += $tanda * (int) $r->withheld;
+            }
+            $baris[] = $this->total(['Total', null, null, null, null, null, null, $jumlah]);
+            $total[$sisi->value] = $jumlah;
+        }
+
+        return ['judul' => 'Rekap PPh dipotong', 'periode' => tanggal($dari).' sampai '.tanggal($sampai), 'baris' => $baris, 'total' => $total, 'kolom' => ['Nomor', 'Tanggal', 'Kontak', 'NPWP', 'Jenis PPh', 'Bukti potong', '#Dasar pajak', '#PPh']];
     }
 
     private function dokumenPajak(Sisi $sisi, CarbonImmutable $dari, CarbonImmutable $sampai): Collection

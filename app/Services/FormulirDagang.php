@@ -10,6 +10,7 @@ use App\Models\Item;
 use App\Models\Jenis;
 use App\Models\Order;
 use App\Models\OrderLine;
+use App\Models\PriceLevel;
 use App\Models\SalesQuote;
 use App\Models\Setting;
 use App\Models\Shipment;
@@ -17,6 +18,7 @@ use App\Models\ShipmentLine;
 use App\Models\Tax;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Models\Withholding;
 use App\Support\Kuantitas;
 use App\Support\Nilai;
 use App\Support\Ppn;
@@ -139,7 +141,7 @@ class FormulirDagang
 
         return $kiriman->lines->load('item', 'orderLine')->filter(fn ($l) => $sisa[$l->id][0] > 0)->map(fn ($l) => [
             'shipment_line_id' => $l->id, 'qty' => Kuantitas::desimal($sisa[$l->id][0]), 'description' => $l->description,
-            'price' => $l->orderLine?->price ?? $l->price ?? ($kiriman::sisi()->jual() ? bcmul($l->item->sell_price, $l->factor, 4) : null),
+            'price' => $l->orderLine?->price ?? $l->price ?? ($kiriman::sisi()->jual() ? bcmul(PriceLevel::untuk($kiriman->contact, $l->item), $l->factor, 4) : null),
             'discount' => $l->orderLine?->discount,
             'tax_id' => $l->orderLine ? $l->orderLine->tax_id : Ppn::pengaturan()['bawaan'],
         ])->values();
@@ -210,6 +212,7 @@ class FormulirDagang
                 'cashAccounts' => $kas(),
                 'discountAccounts' => Account::selectable()->whereIn('group', Account::groupsOf('pendapatan', 'beban'))->get(),
                 'invoices' => $this->fakturTerbuka($sisi, $dokumen, $baris),
+                'withholdings' => Withholding::where('is_active', true)->orWhere('id', $dokumen->withholding_id)->orderBy('name')->get(),
             ],
             'saldo', 'kembali' => ['cashAccounts' => $kas(), 'balances' => $this->saldoTersedia($sisi, $dokumen, $baris), 'invoice' => $dokumen->invoice_id ? $dokumen->invoice()->first() : null,
                 'due' => $dokumen->invoice_id ? Sisa::faktur([$dokumen->invoice_id])[$dokumen->invoice_id] ?? 0 : null],
@@ -218,6 +221,8 @@ class FormulirDagang
                 'warehouses' => Warehouse::active()->get(),
                 'accounts' => $jenis->tahap() === 'faktur' ? $this->akunBaris($sisi)->get() : collect(),
                 'items' => $this->barang($jenis, $oleh),
+                'levels' => $sisi->jual() && $jenis->tahap() !== 'kirim' ? ['contacts' => $kontak->whereNotNull('price_level_id')->pluck('price_level_id', 'id'),
+                    'prices' => DB::table('item_prices')->get()->groupBy('price_level_id')->map(fn ($p) => $p->mapWithKeys(fn ($h) => [$h->item_id => (string) (float) $h->price]))] : null,
                 'rows' => $this->lengkapi($jenis, $baris),
                 'source' => $dokumen->order_id ? $dokumen->order()->first() : ($dokumen->quote_id ? $dokumen->quote()->first() : null),
             ],
@@ -268,11 +273,16 @@ class FormulirDagang
         }
         $isi = collect($baris)->filter(fn ($b) => is_array($b))->keyBy('invoice_id');
 
-        return Sisa::tagihan($sisi)->where('i.contact_id', $dokumen->contact_id)->orderBy('i.due_date')->orderBy('i.id')->get()
-            ->filter(fn ($f) => $f->sisa > 0 || isset($isi[$f->id]))->map(function ($f) use ($isi) {
+        $dipotong = Sisa::aktif(DB::table('payment_lines as l')->join('payments as d', 'd.id', '=', 'l.payment_id'), 'd')->where('d.contact_id', $dokumen->contact_id)->groupBy('l.invoice_id')->selectRaw('l.invoice_id, SUM(l.withheld) as n')->pluck('n', 'invoice_id');
+
+        return Sisa::tagihan($sisi)->addSelect('i.tax_total')->where('i.contact_id', $dokumen->contact_id)->orderBy('i.due_date')->orderBy('i.id')->get()
+            ->filter(fn ($f) => $f->sisa > 0 || isset($isi[$f->id]))->map(function ($f) use ($isi, $dipotong) {
                 $f->sisa = (int) $f->sisa;
                 $f->isi = $isi[$f->id]['amount'] ?? '';
                 $f->potongan = $isi[$f->id]['discount'] ?? '';
+                $f->pph = $isi[$f->id]['withheld'] ?? '';
+                $f->dasar = (int) $f->total - (int) $f->tax_total;
+                $f->dipotong = (int) ($dipotong[$f->id] ?? 0);
 
                 return $f;
             })->sortBy(fn ($f) => isset($isi[$f->id]) ? 0 : 1)->values(); // yang dipilih diisi lebih dulu
@@ -503,16 +513,18 @@ class FormulirDagang
         $awal = $request->boolean('is_opening');
         $uang = 'integer|max:'.config('akses.uang_maksimal').'|min:';
         $lines = $request->input('lines');
-        $request->merge(['lines' => is_array($lines) && ! $awal ? array_values(array_filter($lines, fn ($l) => is_array($l) && ((int) ($l['amount'] ?? 0) > 0 || (int) ($l['discount'] ?? 0) > 0))) : []]);
+        $request->merge(['lines' => is_array($lines) && ! $awal ? array_values(array_filter($lines, fn ($l) => is_array($l) && ((int) ($l['amount'] ?? 0) > 0 || (int) ($l['discount'] ?? 0) > 0 || (int) ($l['withheld'] ?? 0) > 0))) : []]);
         $data = $request->validate($this->kontak($jenis->sisi()) + ['memo' => 'nullable|string|max:500', 'reference' => 'nullable|string|max:100', 'amount' => "required|{$uang}0",
-            'discount_account_id' => 'nullable|integer', 'deposit_tax_id' => ['nullable', 'integer', Rule::exists('taxes', 'id')->where('is_active', true)], 'lines' => 'array|max:500', 'lines.*.invoice_id' => 'required|integer|distinct', 'lines.*.amount' => "nullable|{$uang}0", 'lines.*.discount' => "nullable|{$uang}0"]
+            'discount_account_id' => 'nullable|integer', 'deposit_tax_id' => ['nullable', 'integer', Rule::exists('taxes', 'id')->where('is_active', true)], 'lines' => 'array|max:500', 'lines.*.invoice_id' => 'required|integer|distinct', 'lines.*.amount' => "nullable|{$uang}0", 'lines.*.discount' => "nullable|{$uang}0", 'lines.*.withheld' => "nullable|{$uang}0",
+            'withholding_id' => ['nullable', 'integer', Rule::exists('withholdings', 'id')], 'withholding_ref' => 'nullable|string|max:100']
             + ($awal ? [] : ['date' => $this->tanggal(), 'cash_account_id' => 'required|integer']));
 
-        $baris = array_map(fn ($l) => ['invoice_id' => (int) $l['invoice_id'], 'amount' => (int) ($l['amount'] ?? 0), 'discount' => (int) ($l['discount'] ?? 0)], $data['lines']);
+        $baris = array_map(fn ($l) => ['invoice_id' => (int) $l['invoice_id'], 'amount' => (int) ($l['amount'] ?? 0), 'discount' => (int) ($l['discount'] ?? 0), 'withheld' => empty($data['withholding_id']) ? 0 : (int) ($l['withheld'] ?? 0)], $data['lines']);
         $dibagi = array_sum(array_column($baris, 'amount'));
         $potongan = array_sum(array_column($baris, 'discount'));
+        $pph = array_sum(array_column($baris, 'withheld'));
         $pesan = match (true) {
-            (int) $data['amount'] === 0 && $potongan === 0 => ['amount', 'Isi jumlah uangnya.'],
+            (int) $data['amount'] === 0 && $potongan === 0 && $pph === 0 => ['amount', 'Isi jumlah uangnya.'],
             $dibagi > (int) $data['amount'] => ['amount', 'Jumlah yang dibagikan ke faktur melebihi uangnya.'],
             ! $awal && ! Account::cash()->where('is_active', true)->whereKey($data['cash_account_id'])->exists() => ['cash_account_id', 'Pilih rekening kas atau bank yang aktif.'],
             $potongan > 0 && ! Account::selectable()->whereIn('group', Account::groupsOf('pendapatan', 'beban'))->whereKey($data['discount_account_id'] ?? 0)->exists() => ['discount_account_id', 'Pilih akun untuk potongan.'],
@@ -525,6 +537,7 @@ class FormulirDagang
 
         return [['contact_id' => $data['contact_id'], 'date' => $awal ? $this->sebelumMulai() : $data['date'], 'memo' => $data['memo'] ?? ($awal ? 'Saldo awal uang muka' : null), 'reference' => $data['reference'] ?? null, 'is_opening' => $awal,
             'cash_account_id' => $awal ? null : $data['cash_account_id'], 'amount' => (int) $data['amount'], 'deposit' => (int) $data['amount'] - $dibagi, 'discount_account_id' => $potongan > 0 ? $data['discount_account_id'] : null,
+            'withholding_id' => $pph > 0 ? $data['withholding_id'] : null, 'withheld' => $pph, 'withholding_ref' => $pph > 0 ? ($data['withholding_ref'] ?? null) : null,
             'deposit_tax_id' => ! $awal && (int) $data['amount'] > $dibagi && Ppn::aktif() && Ppn::pengaturan()['uang_muka'] ? ($data['deposit_tax_id'] ?? null) : null], $baris];
     }
 

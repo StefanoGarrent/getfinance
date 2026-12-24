@@ -6,6 +6,7 @@ use App\Models\Concerns\Tercatat;
 use App\Support\Sisi;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\DB;
 
 /** Pelanggan, pemasok, atau keduanya. */
@@ -17,12 +18,17 @@ class Contact extends Model
 
     protected function casts(): array
     {
-        return ['is_customer' => 'boolean', 'is_supplier' => 'boolean', 'is_active' => 'boolean', 'terms' => 'integer'];
+        return ['is_customer' => 'boolean', 'is_supplier' => 'boolean', 'is_active' => 'boolean', 'terms' => 'integer', 'price_level_id' => 'integer'];
     }
 
     public function scopeSide(Builder $query, Sisi $sisi): void
     {
         $query->where($sisi->kolomKontak(), true);
+    }
+
+    public function priceLevel(): BelongsTo
+    {
+        return $this->belongsTo(PriceLevel::class);
     }
 
     public function label(): string

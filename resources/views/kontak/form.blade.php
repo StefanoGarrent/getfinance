@@ -12,6 +12,7 @@
         <x-input name="npwp" label="NPWP" :value="$contact->npwp" maxlength="50" />
         <x-input name="address" label="Alamat" type="textarea" :value="$contact->address" span maxlength="500" />
         <x-input name="terms" label="Tempo pembayaran (hari)" type="number" min="0" max="365" :value="$contact->terms" required hint="Isi 0 untuk tunai. Dipakai menghitung jatuh tempo faktur." />
+        @if ($side->jual() && $levels->isNotEmpty())<x-field name="price_level_id" label="Tingkat harga"><select id="price_level_id" name="price_level_id" class="input"><option value="">Harga jual biasa</option>@foreach ($levels as $l)<option value="{{ $l->id }}" @selected((string) old('price_level_id', $contact->price_level_id) === (string) $l->id)>{{ $l->name }}</option>@endforeach</select></x-field>@endif
         <div class="space-y-2 sm:col-span-2">
             @if ($canOther)<label class="flex items-center gap-2 text-sm"><input type="checkbox" name="both" value="1" class="size-4 accent-rose-700" @checked($errors->any() ? old('both') : $contact->$other)>Juga {{ $side->jual() ? 'pemasok' : 'pelanggan' }}</label>@endif
             @if ($contact->exists)<label class="flex items-center gap-2 text-sm"><input type="checkbox" name="is_active" value="1" class="size-4 accent-rose-700" @checked($errors->any() ? old('is_active') : $contact->is_active)>Aktif dan bisa dipilih</label>@endif

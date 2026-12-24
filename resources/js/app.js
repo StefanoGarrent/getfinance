@@ -158,9 +158,17 @@ Alpine.data('tradeLines', (config) => {
         ...base,
         discount: config.discount ? showDiscount(config.discount) : '',
         inclusive: !!config.inclusive,
+        level: config.levels?.contacts?.[config.contact] ?? null,
+        /** Harga yang belum diubah tangan mengikuti tingkat harga pelanggan yang baru dipilih. */
+        contactChanged(id) {
+            if (!config.levels) return;
+            const untouched = this.rows.filter((row) => !row.locked && row.item_id && (!row.price || row.price === this.suggest(row)));
+            this.level = config.levels.contacts[id] ?? null;
+            untouched.forEach((row) => { row.price = this.suggest(row); });
+        },
         suggest(row) {
             const item = this.byId[row.item_id];
-            const price = Number(item?.price || 0) * (item?.factors?.[row.unit] ?? 1);
+            const price = Number(config.levels?.prices?.[this.level]?.[row.item_id] ?? item?.price ?? 0) * (item?.factors?.[row.unit] ?? 1);
             return price ? String(Math.round(price * 10000) / 10000) : '';
         },
         unitChanged(row) { row.price = this.suggest(row) || row.price; },
@@ -187,9 +195,10 @@ Alpine.data('tradeLines', (config) => {
 const showDiscount = (text) => (String(text).endsWith('%') ? String(text).replace('.', ',') : grouped(text));
 
 /** Pembayaran: uang dibagi ke faktur, sisanya menjadi uang muka. */
-Alpine.data('allocation', ({ amount, rows, spread }) => ({
+Alpine.data('allocation', ({ amount, rows, spread, rates = {}, withholding = '' }) => ({
+    withholding,
     amount: digits(amount),
-    rows: rows.map((row) => ({ ...row, amount: digits(row.amount), discount: digits(row.discount) })),
+    rows: rows.map((row) => ({ ...row, amount: digits(row.amount), discount: digits(row.discount), withheld: digits(row.withheld) })),
     type(event) {
         this.amount = formatInput(event.target);
         if (spread) this.fill();
@@ -198,11 +207,27 @@ Alpine.data('allocation', ({ amount, rows, spread }) => ({
     fill() {
         let left = Number(this.amount || 0);
         this.rows.forEach((row) => {
-            const part = Math.max(0, Math.min(left, row.due - Number(row.discount || 0)));
+            const part = Math.max(0, Math.min(left, row.due - Number(row.discount || 0) - Number(row.withheld || 0)));
             row.amount = part ? String(part) : '';
             left -= part;
         });
     },
+    /** Hitung PPh faktur yang dibayar. Jika uangnya diketik sebelum dipotong, uangnya ikut dikurangi. */
+    withhold() {
+        const rate = rates[this.withholding] ?? 0;
+        this.rows.forEach((row) => {
+            const paid = Number(row.amount || 0);
+            const before = Number(row.withheld || 0);
+            if (!paid && !before) return;
+            const room = row.due - Number(row.discount || 0);
+            const held = Math.min(room, Math.max(0, Math.floor(row.base * rate / 100 + 1e-6) - row.taken));
+            const next = Math.min(paid + before, room - held); // sebelum dan sesudah ganti tarif, jumlah yang dilunasi tetap
+            this.amount = String(Math.max(0, Number(this.amount || 0) + next - paid));
+            row.amount = next ? String(next) : '';
+            row.withheld = held ? String(held) : '';
+        });
+    },
+    held() { return this.withholding ? this.rows.reduce((sum, row) => sum + Number(row.withheld || 0), 0) : 0; },
     used() { return this.rows.reduce((sum, row) => sum + Number(row.amount || 0), 0); },
     rest() { return Number(this.amount || 0) - this.used(); },
     money(value) { return (value < 0 ? '-' : '') + 'Rp ' + (grouped(Math.abs(value)) || 0); },
@@ -219,6 +244,19 @@ Alpine.data('matcher', (book, bank) => ({
     gap() { return this.sum('book') - this.sum('bank'); },
     ready() { return this.book.length > 0 && (this.bank.length === 0 || this.gap() === 0); },
     money(value) { return (value < 0 ? '-' : '') + 'Rp ' + (grouped(Math.abs(value)) || 0); },
+}));
+
+/** Harga khusus per barang. */
+Alpine.data('priceList', (items) => ({
+    items,
+    query: '',
+    shown() {
+        const words = this.query.toLowerCase().split(/\s+/).filter(Boolean);
+        return this.items.filter((item) => words.every((word) => item.label.toLowerCase().includes(word))).slice(0, 300);
+    },
+    type(item, event) { item.price = formatInput(event.target, 4, event); },
+    json() { return JSON.stringify(Object.fromEntries(this.items.filter((item) => item.price).map((item) => [item.id, item.price]))); },
+    grouped,
 }));
 
 /** Anggaran 12 bulan satu akun. */

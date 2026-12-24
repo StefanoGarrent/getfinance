@@ -99,7 +99,7 @@ class Sisa
     {
         $jumlah = fn (Builder $q) => self::aktif($q, 'd', $per);
 
-        $bayar = $jumlah(DB::table('payment_lines as l')->join('payments as d', 'd.id', '=', 'l.payment_id'))->groupBy('l.invoice_id')->selectRaw('l.invoice_id, SUM(l.amount + l.discount) as n');
+        $bayar = $jumlah(DB::table('payment_lines as l')->join('payments as d', 'd.id', '=', 'l.payment_id'))->groupBy('l.invoice_id')->selectRaw('l.invoice_id, SUM(l.amount + l.discount + l.withheld) as n');
         $saldo = $jumlah(DB::table('settlements as d'))->groupBy('d.invoice_id')->selectRaw('d.invoice_id, SUM(d.total) as n');
         $retur = $jumlah(DB::table('trade_returns as d'))->whereNotNull('d.invoice_id')->groupBy('d.invoice_id')->selectRaw('d.invoice_id, SUM(d.applied) as n');
 

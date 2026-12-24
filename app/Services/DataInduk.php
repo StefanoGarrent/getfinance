@@ -32,6 +32,9 @@ class DataInduk
             'name' => 'required|string|max:200', 'person' => 'nullable|string|max:150', 'phone' => 'nullable|string|max:50', 'email' => 'nullable|email|max:200',
             'address' => 'nullable|string|max:500', 'npwp' => 'nullable|string|max:50', 'terms' => 'required|integer|min:0|max:365',
         ], ['code.regex' => 'Kode tidak boleh berisi spasi.'], self::NAMA)->validate();
+        if (array_key_exists('price_level_id', $isi)) { // impor Excel tidak membawa tingkat harga, jadi tidak diubah
+            $data['price_level_id'] = Validator::make($isi, ['price_level_id' => 'nullable|integer|exists:price_levels,id'])->validate()['price_level_id'];
+        }
         $data[$sisi->kolomKontak()] = true;
         $data['is_active'] = (bool) ($isi['is_active'] ?? false);
         if ($keduanya !== null) {

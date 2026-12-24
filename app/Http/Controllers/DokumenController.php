@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Account;
 use App\Models\ActivityLog;
 use App\Models\Jenis;
+use App\Models\Payment;
 use App\Models\Setting;
 use App\Services\FormulirDagang;
 use App\Services\FormulirDokumen;
@@ -237,7 +238,8 @@ class DokumenController extends Controller
     public function memo(Request $request, string $slug, int $id): RedirectResponse
     {
         $dokumen = $this->cari($this->jenis($slug, 'kelola'), $id);
-        $dokumen->update($request->validate(['memo' => 'nullable|string|max:500']));
+        // Bukti potong PPh sering menyusul, jadi nomornya boleh diisi belakangan.
+        $dokumen->update($request->validate(['memo' => 'nullable|string|max:500'] + ($dokumen instanceof Payment && $dokumen->withheld ? ['withholding_ref' => 'nullable|string|max:100'] : [])));
 
         return back()->with('success', 'Keterangan disimpan.');
     }
@@ -333,7 +335,7 @@ class DokumenController extends Controller
                 'kirim' => ['lines.item', 'warehouse'],
                 'faktur' => ['lines.item', 'lines.account', 'lines.taxRate', 'warehouse'],
                 'retur' => ['lines.item', 'warehouse'],
-                'bayar' => ['lines', 'cashAccount', 'discountAccount'],
+                'bayar' => ['lines', 'cashAccount', 'discountAccount', 'withholding'],
                 'saldo' => ['lines', 'invoice'],
                 'kembali' => ['lines', 'cashAccount'],
             }],

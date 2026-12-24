@@ -23,67 +23,119 @@ class Laporan
     /** @var Collection<int, Account>|null */
     private ?Collection $akun = null;
 
-    public function neraca(CarbonImmutable $per): array
+    /** @param  string  $banding  kosong, "sebelumnya" (akhir bulan lalu), atau "tahun" (tanggal yang sama tahun lalu) */
+    public function neraca(CarbonImmutable $per, string $banding = ''): array
     {
-        $awalTahun = $per->startOfYear();
-        $saldo = $this->bersih(null, $per);
-        $laba = $this->labaDari($this->bersih($awalTahun, $per));
-        $ditahan = $this->labaDari($saldo) - $laba;
+        $tanggal = [$per, ...match ($banding) {
+            'sebelumnya' => [$per->startOfMonth()->subDay()], 'tahun' => [$per->subYearNoOverflow()], default => []
+        }];
         $idDitahan = Account::system('retained_earnings')->id;
-        $saldo[$idDitahan] = ($saldo[$idDitahan] ?? 0) - $ditahan;
+        $saldo = $laba = [];
+        foreach ($tanggal as $n => $t) {
+            $saldo[$n] = $this->bersih(null, $t);
+            $laba[$n] = $this->labaDari($this->bersih($t->startOfYear(), $t));
+            $saldo[$n][$idDitahan] = ($saldo[$n][$idDitahan] ?? 0) - ($this->labaDari($saldo[$n]) - $laba[$n]);
+        }
+        $selisih = count($tanggal) === 2;
+        $awalTahun = $per->startOfYear();
 
         $baris = [];
         $total = [];
         foreach (['aset' => 'Aset', 'kewajiban' => 'Kewajiban', 'ekuitas' => 'Ekuitas'] as $jenis => $nama) {
             $baris[] = $this->judul($nama);
-            $total[$jenis] = 0;
+            $total[$jenis] = array_map(fn () => 0, $tanggal);
             foreach (Account::groupsOf($jenis) as $kelompok) {
-                [$isi, $jumlah] = $this->kelompok($kelompok, $saldo, $awalTahun, $per);
+                [$isi, $jumlah] = $this->kelompok($kelompok, $saldo, $awalTahun, $per, $selisih);
                 array_push($baris, ...$isi);
-                $total[$jenis] += $jumlah;
+                $total[$jenis] = $this->tambah($total[$jenis], $jumlah);
             }
             if ($jenis === 'ekuitas') {
-                $baris[] = $this->baris(['Laba tahun berjalan', $laba], 1, route('laporan', ['laba-rugi', 'from' => $awalTahun->toDateString(), 'to' => $per->toDateString()]));
-                $total[$jenis] += $laba;
+                $baris[] = $this->baris($this->kolom('Laba tahun berjalan', $laba, $selisih), 1, route('laporan', ['laba-rugi', 'from' => $awalTahun->toDateString(), 'to' => $per->toDateString()]));
+                $total[$jenis] = $this->tambah($total[$jenis], $laba);
             }
-            $baris[] = $this->total(['Total '.mb_strtolower($nama), $total[$jenis]]);
+            $baris[] = $this->total($this->kolom('Total '.mb_strtolower($nama), $total[$jenis], $selisih));
         }
-        $baris[] = $this->total(['Total kewajiban dan ekuitas', $total['kewajiban'] + $total['ekuitas']]);
+        $kanan = $this->tambah($total['kewajiban'], $total['ekuitas']);
+        $baris[] = $this->total($this->kolom('Total kewajiban dan ekuitas', $kanan, $selisih));
 
         return [
-            'judul' => 'Neraca', 'periode' => 'Per '.tanggal($per), 'kolom' => ['Akun', '#Jumlah'], 'baris' => $baris,
-            'total' => $total + ['laba' => $laba], 'seimbang' => $total['aset'] === $total['kewajiban'] + $total['ekuitas'],
+            'judul' => 'Neraca', 'periode' => 'Per '.tanggal($per), 'baris' => $baris,
+            'kolom' => $selisih ? ['Akun', ...array_map(fn ($t) => '#'.$t->format('d/m/Y'), $tanggal), '#Selisih'] : ['Akun', '#Jumlah'],
+            'total' => array_map(fn ($t) => $t[0], $total) + ['laba' => $laba[0]], 'seimbang' => $total['aset'] === $kanan,
         ];
     }
 
-    public function labaRugi(CarbonImmutable $dari, CarbonImmutable $sampai): array
+    /** @param  string  $banding  kosong, "sebelumnya" (periode yang sama panjang tepat sebelumnya), "tahun" (tahun lalu), atau "bulanan" (dirinci per bulan) */
+    public function labaRugi(CarbonImmutable $dari, CarbonImmutable $sampai, string $banding = ''): array
     {
-        $saldo = $this->bersih($dari, $sampai);
+        $rentang = [[$dari, $sampai]];
+        $judul = ['#Jumlah'];
+        $selisih = in_array($banding, ['sebelumnya', 'tahun'], true);
+        if ($selisih) {
+            $rentang[] = $lalu = $banding === 'tahun' ? [$dari->subYearNoOverflow(), $sampai->isLastOfMonth() ? $sampai->subYearNoOverflow()->endOfMonth()->startOfDay() : $sampai->subYearNoOverflow()] : $this->sebelumnya($dari, $sampai);
+            $nama = fn (array $r) => '#'.($r[0]->isStartOfMonth() && $r[1]->isLastOfMonth() && $r[0]->isSameMonth($r[1]) ? $r[0]->locale('id')->translatedFormat('M Y') : $r[0]->format('d/m/y').' - '.$r[1]->format('d/m/y'));
+            $judul = [$nama([$dari, $sampai]), $nama($lalu), '#Selisih'];
+        } elseif ($banding === 'bulanan') {
+            $dari = $dari->max($sampai->startOfMonth()->subMonths(11));
+            $rentang = $judul = [];
+            for ($b = $dari; $b->lte($sampai); $b = $b->startOfMonth()->addMonth()) {
+                $rentang[] = [$b, $b->endOfMonth()->startOfDay()->min($sampai)];
+                $judul[] = '#'.$b->locale('id')->translatedFormat('M Y');
+            }
+            array_unshift($rentang, [$dari, $sampai]); // jumlah semua bulan, ditampilkan paling kanan
+            $judul[] = '#Total';
+        }
+        $saldo = array_map(fn ($r) => $this->bersih(...$r), $rentang);
+        $susun = fn (string $nama, array $nilai) => $this->kolom($nama, $banding === 'bulanan' ? [...array_slice($nilai, 1), $nilai[0]] : $nilai, $selisih);
+
         $baris = [];
         $t = [];
-        $tambah = function (string $kelompok) use (&$baris, &$t, $saldo, $dari, $sampai) {
-            [$isi, $jumlah] = $this->kelompok($kelompok, $saldo, $dari, $sampai);
+        $tambah = function (string $kelompok) use (&$baris, &$t, $saldo, $dari, $sampai, $susun) {
+            [$isi, $jumlah] = $this->kelompok($kelompok, $saldo, $dari, $sampai, false, $susun);
             $nama = Account::GROUPS[$kelompok][0];
             if ($isi !== []) {
-                array_push($baris, $this->judul($nama), ...$isi, ...[$this->total(['Total '.mb_strtolower($nama), $jumlah])]);
+                array_push($baris, $this->judul($nama), ...$isi, ...[$this->total($susun('Total '.mb_strtolower($nama), $jumlah))]);
             }
             $t[$kelompok] = $jumlah;
         };
+        $kurang = fn (array $a, array $b) => array_map(fn ($x, $y) => $x - $y, $a, $b);
 
         $tambah('pendapatan');
         $tambah('hpp');
-        $baris[] = $this->total(['Laba kotor', $t['pendapatan'] - $t['hpp']]);
+        $baris[] = $this->total($susun('Laba kotor', $laba = $kurang($t['pendapatan'], $t['hpp'])));
         $tambah('beban');
-        $baris[] = $this->total(['Laba usaha', $t['pendapatan'] - $t['hpp'] - $t['beban']]);
+        $baris[] = $this->total($susun('Laba usaha', $laba = $kurang($laba, $t['beban'])));
         $tambah('pendapatan_lain');
         $tambah('beban_lain');
-        $laba = $t['pendapatan'] - $t['hpp'] - $t['beban'] + $t['pendapatan_lain'] - $t['beban_lain'];
-        $baris[] = $this->total(['Laba bersih', $laba]);
+        $baris[] = $this->total($susun('Laba bersih', $laba = $kurang($this->tambah($laba, $t['pendapatan_lain']), $t['beban_lain'])));
 
         return [
-            'judul' => 'Laba rugi', 'periode' => $this->rentang($dari, $sampai), 'kolom' => ['Akun', '#Jumlah'], 'baris' => $baris,
-            'total' => $t + ['laba' => $laba],
+            'judul' => 'Laba rugi', 'periode' => $this->rentang($dari, $sampai), 'kolom' => ['Akun', ...$judul], 'baris' => $baris,
+            'total' => array_map(fn ($x) => $x[0], $t) + ['laba' => $laba[0]],
         ];
+    }
+
+    /** Periode tepat sebelumnya: mundur sekian bulan jika bulan penuh, atau sekian hari. @return array{0: CarbonImmutable, 1: CarbonImmutable} */
+    private function sebelumnya(CarbonImmutable $dari, CarbonImmutable $sampai): array
+    {
+        if ($dari->isStartOfMonth()) {
+            $bulan = ($sampai->year - $dari->year) * 12 + $sampai->month - $dari->month + 1;
+
+            return [$dari->subMonths($bulan), $sampai->isLastOfMonth() ? $dari->subDay() : $sampai->subMonthsNoOverflow($bulan)];
+        }
+
+        return [$dari->subDays((int) $dari->diffInDays($sampai) + 1), $dari->subDay()];
+    }
+
+    /** @return array<int, int> */
+    private function tambah(array $a, array $b): array
+    {
+        return array_map(fn ($x, $y) => $x + $y, $a, $b);
+    }
+
+    private function kolom(string $nama, array $nilai, bool $selisih): array
+    {
+        return [$nama, ...array_values($nilai), ...($selisih ? [$nilai[0] - $nilai[1]] : [])];
     }
 
     /** Metode langsung: lawan dari setiap pergerakan kas, dikelompokkan menurut akunnya. */
@@ -339,25 +391,31 @@ class Laporan
         return $dari->year === $sampai->year ? $dari : $sampai->startOfYear();
     }
 
-    /** Baris satu kelompok akun menurut susunan induknya. @return array{0: array, 1: int} */
-    private function kelompok(string $kelompok, array $saldo, CarbonImmutable $dari, CarbonImmutable $sampai): array
+    /**
+     * Baris satu kelompok akun menurut susunan induknya, untuk satu atau beberapa periode sekaligus.
+     *
+     * @param  array<int, array<int, int>>  $saldo  per periode: id akun => debit dikurangi kredit
+     * @return array{0: array, 1: array<int, int>} baris, dan jumlahnya per periode
+     */
+    private function kelompok(string $kelompok, array $saldo, CarbonImmutable $dari, CarbonImmutable $sampai, bool $selisih = false, ?callable $kolom = null): array
     {
         $anggota = $this->akun()->where('group', $kelompok);
-        $jenis = Account::GROUPS[$kelompok][1];
-        $tanda = in_array($jenis, ['aset', 'beban'], true) ? 1 : -1;
+        $tanda = in_array(Account::GROUPS[$kelompok][1], ['aset', 'beban'], true) ? 1 : -1;
+        $kolom ??= fn (string $nama, array $nilai) => $this->kolom($nama, $nilai, $selisih);
+        $nol = array_map(fn () => 0, $saldo);
 
-        $susun = function (?int $induk, int $tingkat) use (&$susun, $anggota, $saldo, $tanda, $dari, $sampai): array {
+        $susun = function (?int $induk, int $tingkat) use (&$susun, $anggota, $saldo, $tanda, $dari, $sampai, $kolom, $nol): array {
             $baris = [];
-            $jumlah = 0;
+            $jumlah = $nol;
             foreach ($anggota->where('parent_id', $induk) as $akun) {
                 [$anak, $jumlahAnak] = $susun($akun->id, $tingkat + 1);
-                $nilai = $tanda * ($saldo[$akun->id] ?? 0) + $jumlahAnak;
-                if ($anak === [] && $nilai === 0) {
+                $nilai = $this->tambah(array_map(fn ($s) => $tanda * ($s[$akun->id] ?? 0), $saldo), $jumlahAnak);
+                if ($anak === [] && $nilai === $nol) {
                     continue;
                 }
-                $baris[] = $this->baris([$akun->label(), $nilai], $tingkat, $akun->is_postable ? $this->tautan($akun, $dari, $sampai) : null);
+                $baris[] = $this->baris($kolom($akun->label(), $nilai), $tingkat, $akun->is_postable ? $this->tautan($akun, $dari, $sampai) : null);
                 array_push($baris, ...$anak);
-                $jumlah += $nilai;
+                $jumlah = $this->tambah($jumlah, $nilai);
             }
 
             return [$baris, $jumlah];

@@ -22,7 +22,7 @@
             'kirim' => ['Gudang' => $d->warehouse->name] + ($d->reference ? ['Nomor referensi' => $d->reference] : []),
             'pesanan' => $d->due_date ? [$jenis === Jenis::Penawaran ? 'Berlaku sampai' : 'Perkiraan tanggal' => tanggal($d->due_date)] : [],
             'retur' => $d->warehouse ? ['Gudang' => $d->warehouse->name] : [],
-            'bayar', 'kembali' => ($d->cashAccount ? ['Rekening' => $d->cashAccount->name] : ['Asal' => 'Saldo awal']) + ($d->reference ? ['Nomor bukti' => $d->reference] : []),
+            'bayar', 'kembali' => ($d->cashAccount ? ['Rekening' => $d->cashAccount->name] : ['Asal' => 'Saldo awal']) + ($d->reference ? ['Nomor bukti' => $d->reference] : []) + ($stage === 'bayar' && $d->withheld ? ['PPh dipotong' => $d->withholding->name.' '.rupiah($d->withheld), 'Bukti potong' => $d->withholding_ref ?: 'Belum diisi'] : []),
             default => [],
         };
         $side = $jenis->sisi(); $due = $stage === 'faktur' && $d->isPosted() ? \App\Services\Sisa::satuFaktur($d) : null;
@@ -130,6 +130,7 @@
                     <summary class="card-title cursor-pointer">Ubah keterangan</summary>
                     <form method="post" action="{{ route('dokumen.memo', [$slug, $d->id]) }}" class="mt-3 space-y-3">@csrf @method('PUT')
                         <x-input name="memo" label="Keterangan" :value="$d->memo" maxlength="500" />
+                        @if ($stage === 'bayar' && $d->withheld)<x-input name="withholding_ref" label="Nomor bukti potong" :value="$d->withholding_ref" maxlength="100" />@endif
                         <button class="btn">Simpan</button>
                     </form>
                 </details>

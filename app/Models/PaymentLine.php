@@ -12,6 +12,6 @@ class PaymentLine extends Model
 
     protected function casts(): array
     {
-        return ['invoice_id' => 'integer', 'amount' => 'integer', 'discount' => 'integer'];
+        return ['invoice_id' => 'integer', 'amount' => 'integer', 'discount' => 'integer', 'withheld' => 'integer'];
     }
 }

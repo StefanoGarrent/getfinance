@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Contact;
+use App\Models\PriceLevel;
 use App\Services\DataInduk;
 use App\Services\Sisa;
 use App\Services\Unduhan;
@@ -41,7 +42,7 @@ class KontakController extends Controller
     public function show(string $jenis, int $id): View
     {
         $sisi = $this->sisi($jenis, 'lihat');
-        $kontak = Contact::side($sisi)->findOrFail($id);
+        $kontak = Contact::side($sisi)->with('priceLevel')->findOrFail($id);
 
         return view('kontak.show', ['side' => $sisi, 'slug' => $jenis, 'contact' => $kontak,
             'invoices' => Sisa::tagihan($sisi)->where('i.contact_id', $id)->orderBy('i.due_date')->get()->filter(fn ($f) => $f->sisa > 0)->values(),
@@ -52,7 +53,7 @@ class KontakController extends Controller
     {
         $sisi = $this->sisi($jenis, 'kelola');
 
-        return view('kontak.form', ['side' => $sisi, 'slug' => $jenis, 'contact' => new Contact(['is_active' => true, 'terms' => 0, $sisi->kolomKontak() => true])]);
+        return view('kontak.form', ['side' => $sisi, 'slug' => $jenis, 'levels' => PriceLevel::orderBy('name')->get(), 'contact' => new Contact(['is_active' => true, 'terms' => 0, $sisi->kolomKontak() => true])]);
     }
 
     public function store(Request $request, string $jenis): RedirectResponse
@@ -67,7 +68,7 @@ class KontakController extends Controller
     {
         $sisi = $this->sisi($jenis, 'kelola');
 
-        return view('kontak.form', ['side' => $sisi, 'slug' => $jenis, 'contact' => Contact::side($sisi)->findOrFail($id)]);
+        return view('kontak.form', ['side' => $sisi, 'slug' => $jenis, 'levels' => PriceLevel::orderBy('name')->get(), 'contact' => Contact::side($sisi)->findOrFail($id)]);
     }
 
     public function update(Request $request, string $jenis, int $id): RedirectResponse

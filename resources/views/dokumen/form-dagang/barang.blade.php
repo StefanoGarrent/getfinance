@@ -5,7 +5,7 @@
     $grid = $taxed ? 'sm:grid-cols-[2.3fr_0.8fr_0.8fr_1.1fr_0.8fr_1.1fr_1.1fr_2.25rem]' : ($priced ? 'sm:grid-cols-[2.6fr_0.9fr_0.9fr_1.2fr_0.9fr_1.1fr_2.25rem]' : ($estimate ? 'sm:grid-cols-[2.6fr_1fr_1fr_1.2fr_2.25rem]' : 'sm:grid-cols-[2.6fr_1fr_1fr_2.25rem]'));
 @endphp
 <div x-data="tradeLines(@js(['rows' => $rows, 'items' => $items, 'discount' => old('discount', $document->discount), 'inclusive' => $taxed && (bool) old('price_includes_tax', $document->price_includes_tax), 'tax' => $taxed ? $tax['bawaan'] : null,
-    'taxes' => $taxed ? $taxes->map(fn ($t) => ['id' => $t->id, 'name' => $t->name, 'factor' => $t->pengali()])->values() : []]))">
+    'taxes' => $taxed ? $taxes->map(fn ($t) => ['id' => $t->id, 'name' => $t->name, 'factor' => $t->pengali()])->values() : [], 'levels' => $levels, 'contact' => old('contact_id', $document->contact_id)]))" @change="$event.target.id === 'contact_id' && contactChanged($event.target.value)">
     @if ($source)<p class="px-5 pt-5 text-sm">Dari <a class="link" href="{{ route('dokumen.show', [$source::jenis()->slug(), $source->id]) }}">{{ $source->number }}</a>. {{ $document->quote_id ? '' : 'Hapus atau kosongkan jumlah barang yang belum ikut.' }}</p>@endif
     <div class="grid gap-x-5 gap-y-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
         <x-contact-field :$side :$contacts :$document :$contact :$fixed />

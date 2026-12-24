@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ActivityLog;
 use App\Models\Setting;
 use App\Models\Tax;
+use App\Models\Withholding;
 use App\Support\Ppn;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -17,7 +18,7 @@ class PajakController extends Controller
 {
     public function index(): View
     {
-        return view('pajak.index', ['settings' => Ppn::pengaturan(), 'taxes' => Tax::orderByDesc('is_active')->orderBy('id')->get()]);
+        return view('pajak.index', ['settings' => Ppn::pengaturan(), 'taxes' => Tax::orderByDesc('is_active')->orderBy('id')->get(), 'withholdings' => Withholding::orderByDesc('is_active')->orderBy('name')->get()]);
     }
 
     public function settings(Request $request): RedirectResponse

@@ -33,8 +33,9 @@
     } else {
         $sources = $d->asal()->keyBy(fn ($s) => $s->getTable().'-'.$s->id);
         $cutting = $stage === 'bayar' && $d->lines->sum('discount') > 0;
-        $columns = [$stage === 'bayar' ? 'Faktur' : 'Asal saldo', ...($cutting ? ['#Potongan'] : []), '#Jumlah'];
-        $rows = $d->lines->map(fn ($l) => [[$sources[$stage === 'bayar' ? 'invoices-'.$l->invoice_id : ($l->payment_id ? 'payments-'.$l->payment_id : 'trade_returns-'.$l->trade_return_id)]?->number, null], ...($cutting ? [angka($l->discount)] : []), angka($l->amount)]);
+        $held = $stage === 'bayar' && $d->withheld > 0;
+        $columns = [$stage === 'bayar' ? 'Faktur' : 'Asal saldo', ...($cutting ? ['#Potongan'] : []), ...($held ? ['#PPh'] : []), '#Jumlah'];
+        $rows = $d->lines->map(fn ($l) => [[$sources[$stage === 'bayar' ? 'invoices-'.$l->invoice_id : ($l->payment_id ? 'payments-'.$l->payment_id : 'trade_returns-'.$l->trade_return_id)]?->number, null], ...($cutting ? [angka($l->discount)] : []), ...($held ? [angka($l->withheld)] : []), angka($l->amount)]);
         $total = $stage === 'bayar' ? ($d->deposit ? ['Uang muka' => $d->deposit] : []) + ($d->deposit_tax ? ['Termasuk pajak uang muka' => $d->deposit_tax] : []) + ['Total' => $d->amount] : ['Total' => $d->total];
     }
     $span = count($columns) - 1;

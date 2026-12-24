@@ -24,8 +24,8 @@ class LaporanController extends Controller
 {
     /** alamat => [nama, penjelasan, kemampuan, saringan] */
     public const DAFTAR = [
-        'neraca' => ['Neraca', 'Posisi aset, kewajiban, dan ekuitas pada satu tanggal.', 'lihat-pembukuan', ['per']],
-        'laba-rugi' => ['Laba rugi', 'Pendapatan, beban, dan laba selama satu periode.', 'lihat-pembukuan', []],
+        'neraca' => ['Neraca', 'Posisi aset, kewajiban, dan ekuitas pada satu tanggal.', 'lihat-pembukuan', ['per', 'banding']],
+        'laba-rugi' => ['Laba rugi', 'Pendapatan, beban, dan laba selama satu periode.', 'lihat-pembukuan', ['banding']],
         'arus-kas' => ['Arus kas', 'Dari mana uang masuk dan ke mana keluarnya.', 'lihat-pembukuan', []],
         'neraca-saldo' => ['Neraca saldo', 'Saldo awal, mutasi, dan saldo akhir semua akun.', 'lihat-pembukuan', []],
         'buku-besar' => ['Buku besar', 'Rincian transaksi satu akun, termasuk mutasi kas dan bank.', 'lihat-pembukuan', ['akun']],
@@ -41,9 +41,15 @@ class LaporanController extends Controller
         'pembelian-pemasok' => ['Pembelian per pemasok', 'Pembelian dan retur setiap pemasok.', 'lihat-pembelian', []],
         'pembelian-barang' => ['Pembelian per barang', 'Jumlah dan nilai pembelian setiap barang.', 'lihat-pembelian', []],
         'rekap-ppn' => ['Rekap PPN', 'PPN keluaran dan masukan setiap dokumen, serta selisihnya.', 'lihat-pembukuan', []],
+        'rekap-pph' => ['Rekap PPh dipotong', 'PPh yang dipotong pelanggan dan yang dipotong dari pemasok.', 'lihat-pembukuan', []],
         'kartu-stok' => ['Kartu stok', 'Barang masuk, keluar, dan sisanya, satu per satu.', 'lihat-stok', ['barang', 'gudang']],
         'stok-gudang' => ['Stok per gudang', 'Jumlah setiap barang di setiap gudang.', 'lihat-stok', ['per']],
         'nilai-persediaan' => ['Nilai persediaan', 'Jumlah, HPP rata-rata, dan nilai setiap barang.', 'lihat-hpp', ['per', 'gudang']],
+    ];
+
+    private const BANDING = [
+        'neraca' => ['sebelumnya' => 'Akhir bulan sebelumnya', 'tahun' => 'Tahun sebelumnya'],
+        'laba-rugi' => ['sebelumnya' => 'Periode sebelumnya', 'tahun' => 'Tahun sebelumnya', 'bulanan' => 'Rinci per bulan'],
     ];
 
     public function __construct(private Laporan $laporan, private LaporanStok $stok, private LaporanDagang $dagang) {}
@@ -107,12 +113,14 @@ class LaporanController extends Controller
         $kontakSemua = $pelangganSemua ?? $pemasokSemua;
         $kontak = $pelanggan ?? $pemasok ?? $kontakSemua?->first();
         $hpp = $request->user()->can('lihat-hpp');
+        $perbandingan = in_array('banding', $pakai, true) ? self::BANDING[$nama] : [];
+        $banding = isset($perbandingan[$this->teks($request, 'banding')]) ? $this->teks($request, 'banding') : '';
         $akun ??= $akunSemua?->firstOrFail();
         $barang ??= $barangSemua?->first();
 
         return [match ($nama) {
-            'neraca' => $this->laporan->neraca($sampai),
-            'laba-rugi' => $this->laporan->labaRugi($dari, $sampai),
+            'neraca' => $this->laporan->neraca($sampai, $banding),
+            'laba-rugi' => $this->laporan->labaRugi($dari, $sampai, $banding),
             'arus-kas' => $this->laporan->arusKas($dari, $sampai),
             'neraca-saldo' => $this->laporan->neracaSaldo($dari, $sampai),
             'buku-besar' => $this->laporan->bukuBesar($akun, $dari, $sampai),
@@ -123,6 +131,7 @@ class LaporanController extends Controller
             'stok-gudang' => $this->stok->perGudang($sampai),
             'nilai-persediaan' => $this->stok->nilai($sampai, $gudang),
             'rekap-ppn' => $this->dagang->ppn($dari, $sampai),
+            'rekap-pph' => $this->dagang->pph($dari, $sampai),
             'umur-piutang' => $this->dagang->umur(Sisi::Jual, $sampai),
             'umur-utang' => $this->dagang->umur(Sisi::Beli, $sampai),
             'kartu-piutang' => $this->dagang->kartu(Sisi::Jual, $kontak, $dari, $sampai),
@@ -134,7 +143,7 @@ class LaporanController extends Controller
         }, [
             'from' => $dari, 'to' => $sampai, 'single' => in_array('per', $pakai, true), 'accounts' => $akunSemua, 'account' => $akun,
             'items' => $barangSemua, 'item' => $barang, 'warehouses' => $gudangSemua, 'warehouse' => $gudang,
-            'contacts' => $kontakSemua, 'contact' => $kontak,
+            'contacts' => $kontakSemua, 'contact' => $kontak, 'comparisons' => $perbandingan, 'comparison' => $banding,
         ]];
     }
 

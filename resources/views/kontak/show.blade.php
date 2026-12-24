@@ -33,7 +33,7 @@
             @endif
         </div>
         <section class="card p-5"><dl class="space-y-3 text-sm">
-            @foreach (['Kode' => $contact->code, 'Nama orang' => $contact->person, 'Telepon' => $contact->phone, 'Email' => $contact->email, 'Alamat' => $contact->address, 'NPWP' => $contact->npwp, 'Tempo pembayaran' => $contact->terms ? $contact->terms.' hari' : 'Tunai'] as $label => $value)
+            @foreach (['Kode' => $contact->code, 'Nama orang' => $contact->person, 'Telepon' => $contact->phone, 'Email' => $contact->email, 'Alamat' => $contact->address, 'NPWP' => $contact->npwp, 'Tempo pembayaran' => $contact->terms ? $contact->terms.' hari' : 'Tunai', 'Tingkat harga' => $side->jual() ? $contact->priceLevel?->name : null] as $label => $value)
                 @if (filled($value))<div><dt class="text-muted">{{ $label }}</dt><dd class="mt-0.5 font-medium break-words whitespace-pre-line">{{ $value }}</dd></div>@endif
             @endforeach
         </dl></section>

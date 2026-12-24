@@ -22,9 +22,10 @@
                 @else<span class="text-sm text-muted">Per</span>@endif
                 <input name="to" type="date" class="input min-w-0 max-sm:px-2 sm:w-36" aria-label="{{ $single ? 'Per tanggal' : 'Sampai tanggal' }}" value="{{ $to->toDateString() }}">
             </div>
+            @if ($comparisons)<div class="w-full sm:w-52"><select name="banding" class="input" aria-label="Bandingkan"><option value="">Tanpa pembanding</option>@foreach ($comparisons as $key => $label)<option value="{{ $key }}" @selected($comparison === $key)>{{ $label }}</option>@endforeach</select></div>@endif
             <button class="btn">Terapkan</button>
             <div class="flex flex-wrap gap-x-3 text-sm sm:ml-auto">
-                @foreach ($presets as $label => [$a, $b])<a href="{{ route('laporan', array_filter([$name, 'account_id' => $account?->id, 'item_id' => $item?->id, 'contact_id' => $contact?->id, 'warehouse_id' => $warehouse?->id, 'from' => $single ? null : $a->toDateString(), 'to' => $b->toDateString()])) }}" class="py-1 {{ $to->isSameDay($b) && ($single || $from->isSameDay($a)) ? 'font-medium text-rose-700' : 'text-muted hover:text-black' }}">{{ $label }}</a>@endforeach
+                @foreach ($presets as $label => [$a, $b])<a href="{{ route('laporan', array_filter([$name, 'account_id' => $account?->id, 'item_id' => $item?->id, 'contact_id' => $contact?->id, 'warehouse_id' => $warehouse?->id, 'banding' => $comparison, 'from' => $single ? null : $a->toDateString(), 'to' => $b->toDateString()])) }}" class="py-1 {{ $to->isSameDay($b) && ($single || $from->isSameDay($a)) ? 'font-medium text-rose-700' : 'text-muted hover:text-black' }}">{{ $label }}</a>@endforeach
             </div>
         </form>
         <p class="px-5 py-2.5 text-sm text-muted">{{ $report['periode'] }}{{ collect($report['kolom'])->contains(fn ($k) => $k[0] === '#') ? ', dalam rupiah' : '' }}{{ isset($report['satuan']) ? ', jumlah dalam '.$report['satuan'] : '' }}</p>

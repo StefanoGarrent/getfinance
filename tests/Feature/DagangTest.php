@@ -551,6 +551,11 @@ class DagangTest extends TestCase
             $fj = $this->jual('1', '500');
             $this->bayar($fj, 500);
             $this->post("/dokumen/faktur-jual/{$fj->id}/lampiran", ['file' => UploadedFile::fake()->image('a.jpg')])->assertSessionHasNoErrors();
+            $aset = $this->catat('aset', ['mode' => 'baru', 'name' => 'Laptop', 'acquired_on' => '2026-01-10', 'cost' => 1_200, 'life_months' => 12, 'asset_account_id' => $this->akun('1503'), 'accumulated_account_id' => $this->akun('1590'), 'expense_account_id' => $this->akun('6108'), 'offset_account_id' => $this->akun('1102')]);
+            $this->catat('penyusutan', ['month' => '2026-01']);
+            $this->catat('pelepasan-aset', ['asset_id' => $aset->id, 'date' => '2026-02-10', 'proceeds' => 0, 'result_account_id' => $this->akun('8199')]);
+            $this->post('/rekonsiliasi', ['account_id' => $this->akun('1102'), 'date' => '2026-12-01', 'ending_balance' => 500])->assertSessionHasNoErrors();
+            $this->post('/rekonsiliasi/'.DB::table('bank_reconciliations')->max('id').'/cocokkan', ['buku' => [DB::table('journal_lines')->where('account_id', $this->akun('1102'))->min('id')]])->assertSessionHasNoErrors();
             $this->post('/perusahaan/mulai-resmi', ['confirm' => 'MULAI RESMI'])->assertForbidden();
             $this->actingAs($this->admin)->get('/perusahaan')->assertSee('Mulai pembukuan resmi');
             $this->post('/perusahaan/mulai-resmi', ['confirm' => 'mulai'])->assertSessionHasErrors('confirm');
@@ -558,6 +563,7 @@ class DagangTest extends TestCase
 
             $this->post('/perusahaan/mulai-resmi', ['confirm' => 'MULAI RESMI'])->assertSessionHas('success');
             $this->assertSame([0, 0, 0], [Journal::count(), StockMove::count(), DB::table('invoices')->count()]);
+            $this->assertSame([0, 0, 0, 0], array_map(fn ($t) => DB::table($t)->count(), ['assets', 'depreciation_lines', 'bank_reconciliations', 'bank_match_lines']));
             $this->assertSame(['0.0000', 0], [$this->lampu->fresh()->qty, $this->lampu->fresh()->value]);
             $this->assertSame([2, 2], [Contact::count(), Item::count()]);
             $this->assertCount(1, File::glob($storage.'/backups/*'));
@@ -576,6 +582,7 @@ class DagangTest extends TestCase
     public function test_random_trade_always_reconciles(): void
     {
         mt_srand(20261226);
+        $pph = DB::table('withholdings')->insertGetId(['name' => 'PPh', 'rate' => 2, 'prepaid_account_id' => $this->akun('1403'), 'payable_account_id' => $this->akun('2105')]);
         $paku = Item::create(['code' => 'PKU', 'name' => 'Paku', 'unit' => 'kg', 'category_id' => ItemCategory::value('id'), 'is_active' => true]);
         $barang = [$this->lampu, $paku, $this->jasa];
         $proses = app(ProsesDokumen::class);
@@ -645,7 +652,7 @@ class DagangTest extends TestCase
                         if ($f = $acak('faktur')) {
                             $sisa = max(0, Sisa::satuFaktur($f));
                             $bagi = mt_rand(0, $sisa);
-                            $buat(Jenis::dari($sisi, 'bayar'), $umum + ['cash_account_id' => $this->akun('1102'), 'amount' => $bagi + (mt_rand(0, 2) ? 0 : mt_rand(1, 9_000)), 'lines' => [['invoice_id' => $f->id, 'amount' => $bagi]]]);
+                            $buat(Jenis::dari($sisi, 'bayar'), $umum + ['cash_account_id' => $this->akun('1102'), 'amount' => $bagi + (mt_rand(0, 2) ? 0 : mt_rand(1, 9_000)), 'withholding_id' => $pph, 'lines' => [['invoice_id' => $f->id, 'amount' => $bagi - ($potong = mt_rand(0, 1) * intdiv($bagi, 50)), 'withheld' => $potong]]]);
                         }
                         break;
                     case 9:

@@ -10,10 +10,16 @@
         </div>
         <button class="btn btn-primary mt-6">Simpan</button>
     </form>
-    <h2 class="mt-7 mb-2.5 text-sm font-medium text-muted">Daftar tarif</h2>
+    <h2 class="mt-7 mb-2.5 text-sm font-medium text-muted">Tarif PPN</h2>
     <div class="card table-wrap"><table class="table table-hover">
         <thead><tr><th>Nama</th><th class="num">Tarif</th><th class="num">Dasar pengenaan</th><th class="num max-sm:hidden">Pajak dari 1.000.000</th><th></th></tr></thead>
         <tbody>@foreach ($taxes as $t)<tr><td class="font-medium">{{ $t->name }}@if ($settings['bawaan'] === $t->id)<span class="badge ml-1.5 bg-rose-50 text-rose-700">Bawaan</span>@endif @unless ($t->is_active)<span class="badge ml-1.5 bg-stone-200/70 text-stone-700">Nonaktif</span>@endunless</td>
             <td class="num">{{ jumlah($t->rate) }}%</td><td class="num">{{ $t->base_num === $t->base_den ? 'Seluruh nilai' : $t->base_num.'/'.$t->base_den }}</td><td class="num max-sm:hidden">{{ angka($t->dari(1_000_000)) }}</td><td class="text-right"><a href="{{ route('pajak.edit', $t->id) }}" class="link">Edit</a></td></tr>@endforeach</tbody>
     </table></div>
+    <div class="mt-7 mb-2.5 flex items-center justify-between gap-3"><h2 class="text-sm font-medium text-muted">PPh dipotong saat pembayaran</h2><a href="{{ route('pph.create') }}" class="btn btn-sm">Tambah PPh</a></div>
+    <div class="card table-wrap">
+        @if ($withholdings->isEmpty())<p class="px-5 py-6 text-sm text-muted">Belum ada. Tambahkan jika pelanggan memotong PPh dari pembayarannya, atau Anda memotong PPh pemasok. Misalnya PPh 23 jasa 2%.</p>
+        @else<table class="table table-hover"><thead><tr><th>Nama</th><th class="num">Tarif</th><th></th></tr></thead>
+            <tbody>@foreach ($withholdings as $w)<tr><td class="font-medium">{{ $w->name }}@unless ($w->is_active)<span class="badge ml-1.5 bg-stone-200/70 text-stone-700">Nonaktif</span>@endunless</td><td class="num">{{ jumlah($w->rate) }}%</td><td class="text-right"><a href="{{ route('pph.edit', $w->id) }}" class="link">Edit</a></td></tr>@endforeach</tbody></table>@endif
+    </div>
 </x-layout>

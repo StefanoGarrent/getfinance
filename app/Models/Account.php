@@ -88,7 +88,7 @@ class Account extends Model
             }
         }
 
-        foreach (['payments' => ['discount_account_id'], 'assets' => ['asset_account_id', 'accumulated_account_id', 'expense_account_id', 'offset_account_id'], 'asset_disposals' => ['cash_account_id', 'result_account_id']] as $table => $columns) {
+        foreach (['payments' => ['discount_account_id'], 'assets' => ['asset_account_id', 'accumulated_account_id', 'expense_account_id', 'offset_account_id'], 'asset_disposals' => ['cash_account_id', 'result_account_id'], 'withholdings' => ['prepaid_account_id', 'payable_account_id']] as $table => $columns) {
             if (DB::table($table)->where(fn ($q) => array_map(fn ($c) => $q->orWhere($c, $this->id), $columns))->exists()) {
                 return true;
             }
