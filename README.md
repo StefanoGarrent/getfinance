@@ -34,6 +34,8 @@ Data contoh: `php artisan db:seed --class=DemoSeeder` (ditolak di server).
 - PPN dinyalakan dan diatur di halaman Pajak (`App\Support\Ppn`, `App\Models\Tax`), dihitung di `App\Support\Nilai`. Kolom `net` selalu nilai sebelum pajak.
 - Rekonsiliasi bank (`App\Services\Rekonsiliasi`) hanya menandai baris jurnal, tidak mengubahnya. Berkas bank dibaca `App\Services\MutasiBank` menurut judul kolomnya.
 - Penyusutan (`App\Services\AsetTetap`) dihitung dari akumulasi yang seharusnya dikurangi yang sudah dicatat, jadi bulan yang terlewat ikut terkejar.
+- Pembayaran, penerimaan, dan reimburse memilih keperluan (`App\Models\CashCategory`) yang sudah tahu akunnya. Bawaannya dipasang `App\Support\BawaanKas`.
+- Reimburse menjadi utang (akun sistem `reimburse`) sampai diganti lewat satu kas keluar.
 - Dokumen berstatus draf, berlaku, atau batal. `App\Services\ProsesDokumen` memberlakukan, membatalkan, dan menyalin.
 - Memberlakukan, membatalkan, dan menutup periode berjalan bergantian dengan mengunci baris `settings.key = buku`.
 - Laba ditahan dihitung saat laporan dibuka, tanpa jurnal penutup. Tahun buku Januari sampai Desember.
