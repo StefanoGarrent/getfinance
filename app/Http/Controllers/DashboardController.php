@@ -6,6 +6,7 @@ use App\Models\Account;
 use App\Models\Contact;
 use App\Models\Item;
 use App\Models\Jenis;
+use App\Models\Reimbursement;
 use App\Models\Setting;
 use App\Services\Laporan;
 use App\Services\Pemeriksaan;
@@ -38,6 +39,7 @@ class DashboardController extends Controller
             'chart' => $laporan->perBulan($hari->endOfMonth()),
             'drafts' => $this->draf(Jenis::cases()),
             'low' => $this->menipis(),
+            'reimburse' => Reimbursement::unpaid()->toBase()->selectRaw('COUNT(*) as count, COALESCE(SUM(total), 0) as total')->first(),
             'bills' => collect(Sisi::cases())->mapWithKeys(fn (Sisi $s) => [$s->value => $this->tagihan($s)]),
             'check' => $request->user()->can('kelola-pembukuan') ? Pemeriksaan::terakhir() : null,
         ]);

@@ -67,6 +67,33 @@ Alpine.data('lines', (rows, columns, minimum = 1) => ({
     money(value) { return (value < 0 ? '-' : '') + 'Rp ' + grouped(Math.abs(value)); },
 }));
 
+/** Pembayaran, penerimaan, dan reimburse: pilih keperluan, jurnalnya terbentuk sendiri. */
+Alpine.data('cashForm', ({ rows, names, cash, account, incoming, other }) => ({
+    rows: [],
+    account,
+    init() {
+        this.rows = rows.map((row) => this.blank(row));
+        if (!this.rows.length) this.add();
+    },
+    blank(row = {}) { return { key: Math.random(), pilih: row.pilih ?? '', memo: row.memo ?? '', amount: digits(row.amount) }; },
+    add() { this.rows.push(this.blank()); },
+    remove(index) {
+        this.rows.splice(index, 1);
+        if (!this.rows.length) this.add();
+    },
+    type(row, event) { row.amount = formatInput(event.target); },
+    total() { return this.rows.reduce((sum, row) => sum + Number(row.amount || 0), 0); },
+    /** Sama dengan yang ditulis server; debit selalu di atas. */
+    journal() {
+        const lines = this.rows.filter((row) => names[row.pilih] && Number(row.amount)).map((row) => ({ name: names[row.pilih], [incoming ? 'credit' : 'debit']: Number(row.amount) }));
+        const balance = other ?? cash[this.account];
+        if (!lines.length || !balance) return [];
+        const sum = lines.reduce((total, line) => total + (line.debit ?? line.credit), 0);
+        return incoming ? [{ name: balance, debit: sum }, ...lines] : [...lines, { name: balance, credit: sum }];
+    },
+    grouped,
+}));
+
 /** Baris barang dengan pencarian barang. Dipakai dokumen stok dan jual beli. */
 const itemRows = ({ rows, items, levels = {}, warehouse, extra = () => ({}) }) => ({
     rows: [],

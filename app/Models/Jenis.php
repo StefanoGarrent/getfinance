@@ -11,6 +11,7 @@ enum Jenis: string
     case Jurnal = 'manual_journal';
     case Kas = 'cash_entry';
     case Transfer = 'cash_transfer';
+    case Reimburse = 'reimbursement';
     case SaldoAwal = 'opening_entry';
     case Aset = 'asset';
     case Penyusutan = 'depreciation';
@@ -49,6 +50,7 @@ enum Jenis: string
             self::Jurnal => ['jurnal-umum', 'Jurnal umum', ManualJournal::class, $buku],
             self::Kas => ['kas', 'Kas masuk dan keluar', CashEntry::class, $buku],
             self::Transfer => ['transfer', 'Transfer antar rekening', CashTransfer::class, $buku],
+            self::Reimburse => ['reimburse', 'Reimburse', Reimbursement::class, $buku],
             self::SaldoAwal => ['saldo-awal', 'Saldo awal', OpeningEntry::class, $buku],
             self::Aset => ['aset', 'Aset tetap', Asset::class, $buku],
             self::Penyusutan => ['penyusutan', 'Penyusutan', Depreciation::class, $buku],
@@ -170,6 +172,7 @@ enum Jenis: string
     {
         return match (true) {
             $this->berstok() => ['inventory'],
+            $this === self::Kas, $this === self::Reimburse => ['reimburse'],
             $this->sisi() !== null => ['inventory', $this->sisi()->tagihan(), $this->sisi()->uangMuka(), $this->sisi()->antara()],
             default => [],
         };

@@ -13,7 +13,12 @@ class CashEntryLine extends Model
 
     protected function casts(): array
     {
-        return ['account_id' => 'integer', 'amount' => 'integer'];
+        return ['account_id' => 'integer', 'cash_category_id' => 'integer', 'amount' => 'integer'];
+    }
+
+    public function category(): BelongsTo
+    {
+        return $this->belongsTo(CashCategory::class, 'cash_category_id');
     }
 
     public function account(): BelongsTo

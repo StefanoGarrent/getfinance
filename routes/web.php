@@ -3,12 +3,14 @@
 use App\Http\Controllers\AkunController;
 use App\Http\Controllers\AnggaranController;
 use App\Http\Controllers\BarangController;
+use App\Http\Controllers\BayarReimburseController;
 use App\Http\Controllers\CariController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DokumenController;
 use App\Http\Controllers\GudangController;
 use App\Http\Controllers\ImporController;
 use App\Http\Controllers\KategoriController;
+use App\Http\Controllers\KeperluanKasController;
 use App\Http\Controllers\KontakController;
 use App\Http\Controllers\LampiranController;
 use App\Http\Controllers\LaporanController;
@@ -107,6 +109,13 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::get('/tingkat-harga/{id}/edit', [TingkatHargaController::class, 'edit'])->name('harga.edit');
         Route::put('/tingkat-harga/{id}', [TingkatHargaController::class, 'update'])->name('harga.update');
         Route::delete('/tingkat-harga/{id}', [TingkatHargaController::class, 'destroy'])->name('harga.destroy');
+        Route::get('/keperluan-kas', [KeperluanKasController::class, 'index'])->name('keperluan.index');
+        Route::get('/keperluan-kas/baru', [KeperluanKasController::class, 'create'])->name('keperluan.create');
+        Route::post('/keperluan-kas', [KeperluanKasController::class, 'store'])->name('keperluan.store');
+        Route::get('/keperluan-kas/{id}/edit', [KeperluanKasController::class, 'edit'])->name('keperluan.edit');
+        Route::put('/keperluan-kas/{id}', [KeperluanKasController::class, 'update'])->name('keperluan.update');
+        Route::delete('/keperluan-kas/{id}', [KeperluanKasController::class, 'destroy'])->name('keperluan.destroy');
+        Route::post('/reimburse/{id}/bayar', BayarReimburseController::class)->name('reimburse.bayar');
         Route::get('/impor', [ImporController::class, 'index'])->name('impor.index');
         Route::post('/impor', [ImporController::class, 'upload'])->name('impor.upload');
         Route::get('/impor/periksa', [ImporController::class, 'preview'])->name('impor.preview');

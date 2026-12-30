@@ -13,6 +13,7 @@
             <div class="row"><div><p class="muted">{{ $stage === 'kirim' && $side->jual() ? 'Dikirim ke' : $side->kontak() }}</p><p><strong>{{ $d->contact->name }}</strong></p><p style="white-space: pre-line">{{ $d->contact->address }}</p><p>{{ $d->contact->phone }}</p>@if ($d->tax_total && $d->contact->npwp)<p>NPWP: {{ $d->contact->npwp }}</p>@endif</div>
                 <div>@if ($stage === 'faktur')<p>Jatuh tempo: {{ tanggal($d->due_date) }}</p>@endif @if ($stage === 'pesanan' && $d->due_date)<p>{{ $jenis === Jenis::Penawaran ? 'Berlaku sampai' : 'Tanggal' }}: {{ tanggal($d->due_date) }}</p>@endif @if ($d->reference)<p>Referensi: {{ $d->reference }}</p>@endif @if (in_array($stage, ['bayar', 'kembali'], true) && $d->cashAccount)<p>Rekening: {{ $d->cashAccount->name }}</p>@endif @if ($stage === 'bayar' && $d->withheld)<p>{{ $d->withholding->name }}: {{ rupiah($d->withheld) }}{{ $d->withholding_ref ? ', bukti '.$d->withholding_ref : '' }}</p>@endif @foreach ($d->asal() as $a)<p>{{ $a::jenis()->nama() }}: {{ $a->number }}</p>@endforeach</div></div>
         @elseif ($kas)<p>{{ $d->masuk() ? 'Diterima dari' : 'Dibayar kepada' }}: {{ $d->party ?: '-' }}</p><p>Rekening: {{ $d->cashAccount->name }}</p>
+        @elseif ($jenis === Jenis::Reimburse)<p>Yang menalangi: {{ $d->party }}</p>
         @elseif ($jenis === Jenis::PindahGudang)<p>Dari: {{ $d->fromWarehouse->name }}</p><p>Ke: {{ $d->toWarehouse->name }}</p>
         @elseif ($jenis->berstok())<p>Gudang: {{ $d->warehouse->name }}</p>
         @elseif ($jenis === Jenis::Aset)<p>Aset: {{ $d->name }}</p><p>Diperoleh: {{ tanggal($d->acquired_on) }}</p><p>Akun: {{ $d->assetAccount->label() }}</p>
@@ -21,7 +22,7 @@
         @if ($d->memo)<p>Keterangan: {{ $d->memo }}</p>@endif
     </div>
     @if ($trade)<x-trade-lines :$jenis :$document plain />@else<x-document-lines :$jenis :$document plain />@endif
-    @if ($kas || $jenis === Jenis::Transfer || in_array($stage, ['faktur', 'bayar', 'kembali'], true))<p style="margin-top: 12px">Terbilang: {{ terbilang($d->nilai()) }}</p>@endif
+    @if ($kas || $jenis === Jenis::Transfer || $jenis === Jenis::Reimburse || in_array($stage, ['faktur', 'bayar', 'kembali'], true))<p style="margin-top: 12px">Terbilang: {{ terbilang($d->nilai()) }}</p>@endif
     @if ($jenis === Jenis::FakturJual && ($banks = \App\Models\Account::cash()->where('is_active', true)->whereNotNull('bank_number')->get())->isNotEmpty())
         <p style="margin-top: 12px">Pembayaran ke: @foreach ($banks as $b){{ $b->bank_name }} {{ $b->bank_number }} a.n. {{ $b->bank_holder }}@if (! $loop->last); @endif @endforeach</p>
     @endif

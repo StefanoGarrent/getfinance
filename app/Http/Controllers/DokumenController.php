@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Account;
 use App\Models\ActivityLog;
+use App\Models\Attachment;
+use App\Models\CashEntry;
 use App\Models\Jenis;
 use App\Models\Payment;
 use App\Models\Setting;
@@ -57,6 +59,7 @@ class DokumenController extends Controller
             Jenis::StokAwal, Jenis::Penyesuaian, Jenis::Opname => [['Gudang'], fn ($d) => [$d->warehouse->name]],
             Jenis::Aset => [['Nama', 'Lokasi', 'Diperoleh', 'Akun'], fn ($d) => [$d->name, $d->location, $d->acquired_on->format('d/m/Y'), $d->assetAccount->label()]],
             Jenis::Pelepasan => [['Aset'], fn ($d) => [$d->asset->label()]],
+            Jenis::Reimburse => [['Yang menalangi', 'Keadaan'], fn ($d) => [$d->party, $d->keadaan()]],
             Jenis::Transfer => [['Dari', 'Ke', 'Biaya'], fn ($d) => [$d->from->label(), $d->to->label(), $d->fee]],
             default => [[], fn () => []],
         };
@@ -127,7 +130,7 @@ class DokumenController extends Controller
             ->when($cari !== '', function ($q) use ($cari, $jenis) {
                 $seperti = '%'.addcslashes($cari, '%_\\').'%';
                 $q->where(fn ($q) => $q->where('number', 'like', $seperti)->orWhere('memo', 'like', $seperti)
-                    ->when($jenis === Jenis::Kas, fn ($q) => $q->orWhere('party', 'like', $seperti))
+                    ->when(in_array($jenis, [Jenis::Kas, Jenis::Reimburse], true), fn ($q) => $q->orWhere('party', 'like', $seperti))
                     ->when($jenis === Jenis::Aset, fn ($q) => $q->orWhere('name', 'like', $seperti))
                     ->when($jenis->sisi(), fn ($q) => $q->orWhereHas('contact', fn ($q) => $q->where('name', 'like', $seperti))));
             })
@@ -136,6 +139,7 @@ class DokumenController extends Controller
                 ->when($bayar === 'lewat', fn ($q) => $q->where('due_date', '<', today()->toDateString()))->select('id')))
             ->when($berbaris, fn ($q) => $q->withSum('lines', 'debit')->withSum('lines', 'credit'))
             ->when($jenis === Jenis::Kas, fn ($q) => $q->with('cashAccount'))
+            ->when($jenis === Jenis::Reimburse, fn ($q) => $q->with('payments')->when($bayar === 'belum', fn ($q) => $q->unpaid()))
             ->when($jenis === Jenis::Transfer, fn ($q) => $q->with('from', 'to'))
             ->when($jenis === Jenis::Aset, fn ($q) => $q->with('assetAccount'))
             ->when($jenis === Jenis::Pelepasan, fn ($q) => $q->with('asset'))
@@ -172,7 +176,7 @@ class DokumenController extends Controller
 
         $dokumen = $this->lengkap($jenis, $id);
 
-        return view('dokumen.show', ['jenis' => $jenis, 'document' => $dokumen, 'history' => ActivityLog::where('subject_type', $dokumen->getTable())
+        return view('dokumen.show', ['jenis' => $jenis, 'document' => $dokumen, 'cashAccounts' => $jenis === Jenis::Reimburse ? Account::cash()->where('is_active', true)->get() : collect(), 'history' => ActivityLog::where('subject_type', $dokumen->getTable())
             ->where('subject_id', $id)->orderBy('id')->get()]);
     }
 
@@ -247,14 +251,22 @@ class DokumenController extends Controller
     public function copy(Request $request, string $slug, int $id): RedirectResponse
     {
         $jenis = $this->jenis($slug, 'kelola');
-        $baru = $this->proses->salin($this->cari($jenis, $id), $request->user());
+        $asal = $this->cari($jenis, $id);
+        if ($asal instanceof CashEntry && $asal->reimbursement_id) {
+            return redirect()->route('dokumen.show', ['reimburse', $asal->reimbursement_id])->with('error', 'Pembayaran reimburse tidak disalin. Bayar lagi dari halaman ini.');
+        }
+        $baru = $this->proses->salin($asal, $request->user());
 
         return redirect()->route('dokumen.edit', [$slug, $baru->id])->with('success', 'Salinan dibuat sebagai draf.');
     }
 
     private function simpan(Request $request, Jenis $jenis, ?int $id = null): RedirectResponse
     {
+        $lampiran = $request->validate(['lampiran' => 'nullable|'.Attachment::ATURAN], array_combine(array_map(fn ($k) => "lampiran.$k", array_keys(Attachment::PESAN)), Attachment::PESAN))['lampiran'] ?? null;
         $dokumen = $this->formulir->simpan($jenis, $request, $request->user(), $id);
+        if ($lampiran) {
+            Attachment::simpan($dokumen, $lampiran, $request->user());
+        }
         $tujuan = redirect()->route('dokumen.show', [$jenis->slug(), $dokumen->id]);
 
         if (! $request->boolean('post') || ! $request->user()->can($jenis->akses()[2])) {
@@ -321,7 +333,8 @@ class DokumenController extends Controller
     private function lengkap(Jenis $jenis, int $id): Model
     {
         return $jenis->model()::with(array_merge(['journals.lines.account', 'attachments', 'creator', 'poster', 'voider'], match ($jenis) {
-            Jenis::Kas => ['cashAccount', 'lines.account'],
+            Jenis::Kas => ['cashAccount', 'lines.account', 'lines.category', 'reimbursement'],
+            Jenis::Reimburse => ['lines.account', 'lines.category', 'payments'],
             Jenis::Transfer => ['from', 'to', 'feeAccount'],
             Jenis::Aset => ['assetAccount', 'accumulatedAccount', 'expenseAccount', 'offsetAccount'],
             Jenis::Penyusutan => ['lines.asset'],

@@ -5,8 +5,11 @@ namespace App\Services;
 use App\Models\Account;
 use App\Models\Asset;
 use App\Models\AssetDisposal;
+use App\Models\CashCategory;
+use App\Models\CashEntry;
 use App\Models\Item;
 use App\Models\Jenis;
+use App\Models\Reimbursement;
 use App\Models\Setting;
 use App\Models\StockAdjustment;
 use App\Models\StockAdjustmentLine;
@@ -25,6 +28,8 @@ use Illuminate\Validation\ValidationException;
 /** Memeriksa isian formulir tiap jenis dokumen dan menyimpannya sebagai draf. */
 class FormulirDokumen
 {
+    private const PESAN_KAS = ['lines.required' => 'Isi minimal satu keperluan dan jumlahnya.', 'lines.*.account_id.required' => 'Pilih uangnya untuk apa.', 'lines.*.amount.required' => 'Isi jumlahnya.'];
+
     public function __construct(private FormulirDagang $dagang) {}
 
     public function simpan(Jenis $jenis, Request $request, User $oleh, ?int $id = null): Model
@@ -56,7 +61,9 @@ class FormulirDokumen
     {
         return match ($jenis) {
             Jenis::Jurnal => ['accounts' => Account::selectable()->get()],
-            Jenis::Kas => ['accounts' => Account::selectable()->where('group', '!=', 'kas_bank')->get(), 'cashAccounts' => Account::cash()->where('is_active', true)->get()],
+            Jenis::Kas, Jenis::Reimburse => ['accounts' => Account::selectable()->where('group', '!=', 'kas_bank')->get(), 'cashAccounts' => Account::cash()->where('is_active', true)->get(), 'payable' => Account::system('reimburse'),
+                'categories' => CashCategory::where('direction', $jenis === Jenis::Kas && $dokumen?->masuk() ? 'in' : 'out')->where('is_active', true)->orderBy('id')->get(),
+                'parties' => CashEntry::whereNotNull('party')->latest('id')->limit(300)->pluck('party')->concat(Reimbursement::latest('id')->limit(300)->pluck('party'))->unique()->take(80)->values()],
             Jenis::Transfer => ['cashAccounts' => Account::cash()->where('is_active', true)->get(), 'feeAccounts' => Account::selectable()->whereIn('group', ['beban', 'beban_lain'])->get()],
             Jenis::SaldoAwal => ['accounts' => $this->akunSaldoAwal(), 'startDate' => Setting::startDate()],
             Jenis::Aset => ['accounts' => Account::selectable()->get(), 'offsets' => $this->akunPerolehan()->get()],
@@ -78,6 +85,7 @@ class FormulirDokumen
         $uang = 'integer|max:'.config('akses.uang_maksimal').'|min:';
         $umum = ['memo' => 'nullable|string|max:500'];
         $tanggal = ['date' => 'required|date_format:Y-m-d|after:1999-12-31|before:'.today()->addYear()->toDateString()];
+        $this->pilihanKeperluan($request);
         $this->bersihkanBaris($request);
         $akun = fn (Builder $q, mixed $id, string $isian, string $pesan) => $id && $q->whereKey($id)->exists() ? (int) $id : throw ValidationException::withMessages([$isian => $pesan]);
 
@@ -95,15 +103,24 @@ class FormulirDokumen
                 $data = $request->validate($umum + $tanggal + [
                     'direction' => 'required|in:in,out', 'cash_account_id' => 'required|integer', 'party' => 'nullable|string|max:200',
                     'lines' => 'required|array|max:200', 'lines.*.account_id' => 'required|integer',
-                    'lines.*.amount' => "required|{$uang}1", 'lines.*.memo' => 'nullable|string|max:300',
-                ]);
+                    'lines.*.amount' => "required|{$uang}1", 'lines.*.memo' => 'nullable|string|max:300', 'lines.*.cash_category_id' => 'nullable|integer',
+                ], self::PESAN_KAS);
                 $this->rekeningSah($data, 'cash_account_id');
                 $this->akunSah($data['lines'], Account::selectable()->where('group', '!=', 'kas_bank')->pluck('id'));
                 $total = array_sum(array_map('intval', array_column($data['lines'], 'amount')));
                 $this->tidakBerlebihan($total);
 
                 return [collect($data)->only('date', 'memo', 'direction', 'cash_account_id', 'party')->all() + ['total' => $total],
-                    array_map(fn ($l) => ['account_id' => (int) $l['account_id'], 'amount' => (int) $l['amount'], 'memo' => $l['memo'] ?? null], $data['lines'])];
+                    $this->barisKas($data['lines'])];
+
+            case Jenis::Reimburse:
+                $data = $request->validate($umum + $tanggal + ['party' => 'required|string|max:200', 'lines' => 'required|array|max:200', 'lines.*.account_id' => 'required|integer', 'lines.*.amount' => "required|{$uang}1",
+                    'lines.*.memo' => 'nullable|string|max:300', 'lines.*.cash_category_id' => 'nullable|integer'], self::PESAN_KAS + ['party.required' => 'Isi siapa yang menalangi.']);
+                $this->akunSah($data['lines'], Account::selectable()->where('group', '!=', 'kas_bank')->pluck('id'));
+                $total = array_sum(array_map('intval', array_column($data['lines'], 'amount')));
+                $this->tidakBerlebihan($total);
+
+                return [collect($data)->only('date', 'memo', 'party')->all() + ['total' => $total], $this->barisKas($data['lines'])];
 
             case Jenis::Transfer:
                 $data = $request->validate($umum + $tanggal + [
@@ -266,6 +283,30 @@ class FormulirDokumen
 
         return Account::selectable()->where(fn ($q) => $q->whereNull('system_key')->orWhere('system_key', '!=', 'opening_equity'))
             ->when($mulaiJanuari, fn ($q) => $q->whereIn('group', Account::groupsOf('aset', 'kewajiban', 'ekuitas')))->get();
+    }
+
+    /** Pilihan "untuk apa": "k5" keperluan nomor 5, "a39" langsung akun nomor 39. */
+    private function pilihanKeperluan(Request $request): void
+    {
+        $baris = $request->input('lines');
+        if (! is_array($baris)) {
+            return;
+        }
+        $akun = CashCategory::pluck('account_id', 'id');
+        $request->merge(['lines' => array_map(function ($l) use ($akun) {
+            if (! is_array($l) || ! array_key_exists('pilih', $l)) {
+                return is_array($l) ? array_diff_key($l, ['cash_category_id' => 0]) : $l;
+            }
+            preg_match('/^([ka])(\d{1,18})$/', is_string($l['pilih']) ? $l['pilih'] : '', $m);
+            $k = ($m[1] ?? '') === 'k' && isset($akun[$m[2]]) ? (int) $m[2] : null;
+
+            return ['cash_category_id' => $k, 'account_id' => $k ? $akun[$k] : (($m[1] ?? '') === 'a' ? $m[2] : null)] + $l;
+        }, $baris)]);
+    }
+
+    private function barisKas(array $baris): array
+    {
+        return array_map(fn ($l) => ['account_id' => (int) $l['account_id'], 'cash_category_id' => $l['cash_category_id'] ?? null, 'amount' => (int) $l['amount'], 'memo' => $l['memo'] ?? null], $baris);
     }
 
     /** Buang baris yang tidak diisi, supaya baris kosong di akhir formulir tidak dianggap salah. */

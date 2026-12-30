@@ -3,7 +3,7 @@
     $today = today()->toImmutable();
     $presets = $single ? ['Hari ini' => [$today, $today], 'Akhir bulan lalu' => [$today->startOfMonth(), $today->startOfMonth()->subDay()], 'Akhir tahun lalu' => [$today->startOfYear(), $today->startOfYear()->subDay()]] : ['Bulan ini' => [$today->startOfMonth(), $today], 'Bulan lalu' => [$today->subMonthNoOverflow()->startOfMonth(), $today->subMonthNoOverflow()->endOfMonth()], 'Tahun ini' => [$today->startOfYear(), $today], 'Tahun lalu' => [$today->subYear()->startOfYear(), $today->subYear()->endOfYear()]];
 @endphp
-<x-layout :title="$report['judul']" :width="count($report['kolom']) > 3 ? 'max-w-6xl' : 'max-w-3xl'" :back="['Laporan', route('laporan.index')]">
+<x-layout :title="$report['judul']" :width="count($report['kolom']) > 3 ? 'max-w-6xl' : 'max-w-3xl'" :back="$name === 'riwayat-bank' ? null : ['Laporan', route('laporan.index')]">
     <x-slot:actions>
         <x-download route="laporan.csv" :params="[$name] + $query" />
         <a href="{{ route('laporan.cetak', [$name] + $query) }}" target="_blank" class="btn">Cetak</a>

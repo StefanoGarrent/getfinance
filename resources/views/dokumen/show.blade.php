@@ -4,6 +4,7 @@
     $post = auth()->user()->can($jenis->akses()[2]); $hpp = auth()->user()->can('lihat-hpp'); $stock = $jenis->berstok();
     $info = ['Tanggal' => tanggal($d->date)] + match ($jenis) {
         Jenis::Kas => [$d->masuk() ? 'Masuk ke' : 'Dibayar dari' => $d->cashAccount->label(), $d->masuk() ? 'Diterima dari' : 'Dibayar kepada' => $d->party ?: '-'],
+        Jenis::Reimburse => ['Yang menalangi' => $d->party],
         Jenis::Transfer => ['Dari' => $d->from->label(), 'Ke' => $d->to->label()] + ($d->fee ? ['Akun biaya' => $d->feeAccount->label()] : []),
         Jenis::Aset => ['Tanggal diperoleh' => tanggal($d->acquired_on), 'Nama' => $d->name, 'Akun' => $d->assetAccount->label(), 'Penyusutan' => $d->life_months ? $d->life_months.' bulan sejak '.$d->starts_on->translatedFormat('F Y') : 'Tidak disusutkan']
             + ($d->location ? ['Lokasi' => $d->location] : []) + [$d->offset_account_id ? 'Dibayar dari' : 'Asal' => $d->offsetAccount?->label() ?? 'Sudah ada di buku'],
@@ -47,10 +48,10 @@
     }
     $kind = $jenis === Jenis::Penyesuaian ? ($d->masuk() ? 'Penambahan stok' : 'Pengurangan stok') : ($jenis === Jenis::Kas ? ($d->masuk() ? 'Penerimaan' : 'Pembayaran') : $jenis->nama());
 @endphp
-<x-layout :title="$d->number ?? 'Draf '.mb_strtolower($kind)" width="max-w-5xl" :back="[$jenis->nama(), route('dokumen.index', $slug)]">
-    <x-slot:badge><x-status :document="$d" />@if ($trade && $state)<x-state :$state />@endif</x-slot:badge>
+<x-layout :title="$d->number ?? 'Draf '.mb_strtolower($kind)" width="max-w-5xl" :back="$jenis === Jenis::Kas ? [$kind, route('dokumen.index', [$slug, 'arah' => $d->direction])] : [$jenis->nama(), route('dokumen.index', $slug)]">
+    <x-slot:badge><x-status :document="$d" />@if ($trade && $state)<x-state :$state />@elseif ($jenis === Jenis::Reimburse)<x-state :state="$d->keadaan()" />@endif</x-slot:badge>
     <x-slot:actions>
-        @if ($manage)<form method="post" action="{{ route('dokumen.copy', [$slug, $d->id]) }}">@csrf<button class="btn">Salin</button></form>@endif
+        @if ($manage && ! ($jenis === Jenis::Kas && $d->reimbursement_id))<form method="post" action="{{ route('dokumen.copy', [$slug, $d->id]) }}">@csrf<button class="btn">Salin</button></form>@endif
         @unless ($d->isDraft())<a href="{{ route('dokumen.print', [$slug, $d->id]) }}" target="_blank" class="btn">Cetak</a>@endunless
         @if ($trade && $post && $stage === 'pesanan' && $jenis !== Jenis::Penawaran && $d->isPosted() && ($d->closed_at || $open))
             <form method="post" action="{{ route('dokumen.close', [$slug, $d->id]) }}">@csrf<button class="btn">{{ $d->closed_at ? 'Buka lagi' : 'Tutup pesanan' }}</button></form>
@@ -99,6 +100,19 @@
         </div>
 
         <div class="min-w-0 space-y-4">
+            @if ($jenis === Jenis::Reimburse && $d->isPosted())
+                <section class="card p-5"><h2 class="card-title">Penggantian uang</h2>
+                    @forelse ($d->payments as $p)<p class="mt-2 text-sm">Sudah diganti {{ tanggal($p->date) }} lewat <a class="link" href="{{ route('dokumen.show', ['kas', $p->id]) }}">{{ $p->number }}</a>.</p>
+                    @empty
+                        <p class="mt-2 text-sm">Uang {{ $d->party }} sebesar <strong class="tabular-nums">{{ rupiah($d->total) }}</strong> belum diganti.</p>
+                        @if ($post)<form method="post" action="{{ route('reimburse.bayar', $d->id) }}" class="mt-3 space-y-3">@csrf
+                            <x-field name="cash_account_id" label="Dibayar dari" required><select id="cash_account_id" name="cash_account_id" class="input" required>@foreach ($cashAccounts as $a)<option value="{{ $a->id }}" @selected((string) old('cash_account_id') === (string) $a->id)>{{ $a->name }}</option>@endforeach</select></x-field>
+                            <x-input name="date" label="Tanggal" type="date" :value="today()->max($d->date)" required />
+                            <button class="btn btn-primary w-full">Bayar {{ rupiah($d->total) }}</button></form>@endif
+                    @endforelse</section>
+            @elseif ($jenis === Jenis::Kas && $d->reimbursement)
+                <section class="card p-5"><h2 class="card-title">Untuk reimburse</h2><p class="mt-2 text-sm"><a class="link" href="{{ route('dokumen.show', ['reimburse', $d->reimbursement_id]) }}">{{ $d->reimbursement->number }}</a></p></section>
+            @endif
             @if ($trade && $related->isNotEmpty())
                 <section class="card p-5"><h2 class="card-title">Dokumen terkait</h2>
                     <ul class="mt-2 space-y-1.5 text-sm">@foreach ($related as $r)<li><a class="link" href="{{ route('dokumen.show', [$r::jenis()->slug(), $r->id]) }}">{{ $r->number }}</a> <span class="text-muted">{{ $r::jenis()->nama() }}</span></li>@endforeach</ul></section>

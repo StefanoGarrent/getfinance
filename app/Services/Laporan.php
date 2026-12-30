@@ -231,6 +231,41 @@ class Laporan
         ];
     }
 
+    /** Semua uang masuk dan keluar satu rekening dengan saldo berjalan, dari dokumen apa pun. */
+    public function riwayatKas(Account $rekening, CarbonImmutable $dari, CarbonImmutable $sampai): array
+    {
+        $saldo = $this->bersih(null, $dari->subDay())[$rekening->id] ?? 0;
+        $data = $this->jurnal($dari, $sampai)->where('l.account_id', $rekening->id)->orderBy('j.date')->orderBy('j.id')->orderBy('l.id')
+            ->get(['j.id', 'j.date', 'j.number', 'j.memo', 'j.source_type', 'j.source_id', 'l.debit', 'l.credit']);
+        $lawan = DB::table('journal_lines as l')->join('accounts as a', 'a.id', '=', 'l.account_id')->whereIn('l.journal_id', $data->pluck('id')->unique())->where('l.account_id', '!=', $rekening->id)
+            ->orderBy('l.id')->get(['l.journal_id', 'a.name'])->groupBy('journal_id')->map(fn ($n) => $n->pluck('name')->unique()->join(', '));
+        $pihak = $data->groupBy('source_type')->map(function ($isi, $tipe) {
+            $jenis = Jenis::from($tipe);
+            $tabel = (new ($jenis->model()))->getTable();
+            $id = $isi->pluck('source_id')->unique();
+
+            return match (true) {
+                $jenis === Jenis::Kas => DB::table($tabel)->whereIn('id', $id)->pluck('party', 'id'),
+                $jenis->sisi() !== null => DB::table("$tabel as d")->join('contacts as c', 'c.id', '=', 'd.contact_id')->whereIn('d.id', $id)->pluck('c.name', 'd.id'),
+                default => collect(),
+            };
+        });
+
+        $baris = [$this->baris([null, null, 'Saldo awal', null, null, null, $saldo])];
+        $masuk = $keluar = 0;
+        foreach ($data as $r) {
+            $saldo += $r->debit - $r->credit;
+            $masuk += $r->debit;
+            $keluar += $r->credit;
+            $baris[] = $this->baris([CarbonImmutable::parse($r->date)->format('d/m/Y'), $r->number, collect([$pihak[$r->source_type][$r->source_id] ?? null, $r->memo])->filter()->join('. ') ?: Jenis::from($r->source_type)->nama(),
+                $lawan[$r->id] ?? null, (int) $r->debit ?: null, (int) $r->credit ?: null, $saldo], 0, route('dokumen.show', [Jenis::from($r->source_type)->slug(), $r->source_id]));
+        }
+        $baris[] = $this->total([null, null, 'Total dan saldo akhir', null, $masuk, $keluar, $saldo]);
+
+        return ['judul' => 'Riwayat '.$rekening->name, 'periode' => $this->rentang($dari, $sampai), 'kolom' => ['Tanggal', 'Nomor', 'Keterangan', 'Untuk atau dari', '#Masuk', '#Keluar', '#Saldo'],
+            'baris' => $baris, 'total' => ['masuk' => $masuk, 'keluar' => $keluar, 'akhir' => $saldo]];
+    }
+
     public function jurnalUmum(CarbonImmutable $dari, CarbonImmutable $sampai): array
     {
         $baris = [];

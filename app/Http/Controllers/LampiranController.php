@@ -10,7 +10,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
-use Throwable;
 
 class LampiranController extends Controller
 {
@@ -19,20 +18,8 @@ class LampiranController extends Controller
         $jenis = Jenis::fromSlug($slug);
         Gate::authorize($jenis->akses()[1]);
         $dokumen = $jenis->model()::findOrFail($id);
-        $file = $request->validate(['file' => 'required|file|mimes:pdf,jpg,jpeg,png,webp|max:10240'],
-            ['file.mimes' => 'Lampiran harus PDF, JPG, PNG, atau WEBP.', 'file.max' => 'Lampiran paling besar 10 MB.'])['file'];
-
-        $path = $file->store('lampiran', 'local');
-        try {
-            $lampiran = Attachment::create([
-                'document_type' => $jenis->value, 'document_id' => $dokumen->id, 'path' => $path,
-                'name' => mb_substr($file->getClientOriginalName(), -200), 'size' => $file->getSize(), 'uploaded_by' => $request->user()->id,
-            ]);
-        } catch (Throwable $e) {
-            Storage::disk('local')->delete($path);
-            throw $e;
-        }
-        ActivityLog::tulis('lampiran ditambah', $dokumen, ['berkas' => $lampiran->name]);
+        $file = $request->validate(['file' => 'required|'.Attachment::ATURAN], array_combine(array_map(fn ($k) => "file.$k", array_keys(Attachment::PESAN)), Attachment::PESAN))['file'];
+        Attachment::simpan($dokumen, $file, $request->user());
 
         return back()->with('success', 'Lampiran ditambahkan.');
     }

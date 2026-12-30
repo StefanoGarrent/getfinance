@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Account;
 use App\Models\Contact;
 use App\Models\Item;
+use App\Models\JournalLine;
 use App\Models\Setting;
 use App\Models\Warehouse;
 use App\Services\AsetTetap;
@@ -29,6 +30,7 @@ class LaporanController extends Controller
         'arus-kas' => ['Arus kas', 'Dari mana uang masuk dan ke mana keluarnya.', 'lihat-pembukuan', []],
         'neraca-saldo' => ['Neraca saldo', 'Saldo awal, mutasi, dan saldo akhir semua akun.', 'lihat-pembukuan', []],
         'buku-besar' => ['Buku besar', 'Rincian transaksi satu akun, termasuk mutasi kas dan bank.', 'lihat-pembukuan', ['akun']],
+        'riwayat-bank' => ['Riwayat bank', 'Uang masuk dan keluar setiap rekening, dengan saldo berjalan.', 'lihat-pembukuan', ['rekening']],
         'jurnal' => ['Jurnal', 'Semua jurnal menurut tanggal.', 'lihat-pembukuan', []],
         'anggaran' => ['Anggaran dan realisasi', 'Pendapatan dan beban dibanding anggarannya.', 'lihat-pembukuan', []],
         'daftar-aset' => ['Daftar aset tetap', 'Harga perolehan, akumulasi penyusutan, dan nilai buku setiap aset.', 'lihat-pembukuan', ['per']],
@@ -106,6 +108,11 @@ class LaporanController extends Controller
         }
         $pilih = fn (string $jenis, string $kunci, callable $daftar) => in_array($jenis, $pakai, true) ? $this->pilihan($request, $kunci, $daftar()) : [null, null];
         [$akunSemua, $akun] = $pilih('akun', 'account_id', fn () => Account::where('is_postable', true)->orderBy('code')->get());
+        [$rekeningSemua, $rekening] = $pilih('rekening', 'account_id', fn () => Account::cash()->get());
+        if ($rekeningSemua) {
+            // Tanpa pilihan, buka rekening yang paling sering dipakai.
+            [$akunSemua, $akun] = [$rekeningSemua, $rekening ?? $rekeningSemua->sortByDesc(fn ($a) => JournalLine::where('account_id', $a->id)->count())->firstOrFail()];
+        }
         [$barangSemua, $barang] = $pilih('barang', 'item_id', fn () => Item::where('kind', 'goods')->orderBy('name')->get());
         [$gudangSemua, $gudang] = $pilih('gudang', 'warehouse_id', fn () => Warehouse::orderBy('name')->get());
         [$pelangganSemua, $pelanggan] = $pilih('pelanggan', 'contact_id', fn () => Contact::side(Sisi::Jual)->orderBy('name')->get());
@@ -124,6 +131,7 @@ class LaporanController extends Controller
             'arus-kas' => $this->laporan->arusKas($dari, $sampai),
             'neraca-saldo' => $this->laporan->neracaSaldo($dari, $sampai),
             'buku-besar' => $this->laporan->bukuBesar($akun, $dari, $sampai),
+            'riwayat-bank' => $this->laporan->riwayatKas($akun, $dari, $sampai),
             'jurnal' => $this->laporan->jurnalUmum($dari, $sampai),
             'anggaran' => $this->laporan->anggaran($dari, $sampai),
             'daftar-aset' => app(AsetTetap::class)->daftar($sampai, $this->laporan),

@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\Account;
+use App\Support\BawaanKas;
 use Illuminate\Database\Seeder;
 
 /** Daftar akun awal. Tidak berbuat apa-apa jika sudah ada akun. */
@@ -78,5 +79,6 @@ class ChartOfAccountsSeeder extends Seeder
                 'is_postable' => ! in_array($code, $induk, true), 'system_key' => $system, 'control' => $control ? $system : null,
             ])->id;
         }
+        BawaanKas::pasang();
     }
 }

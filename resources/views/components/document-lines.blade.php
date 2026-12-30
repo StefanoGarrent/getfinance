@@ -11,7 +11,7 @@
             ...($hpp ? [...($document->masuk() ? [$l->unit_cost === null ? 'HPP rata-rata' : jumlah($l->unit_cost)] : []), $l->value] : [])])],
         Jenis::Opname => [['Barang', '~Dihitung', ...($done ? ['~Menurut sistem', '~Selisih', ...($hpp ? ['#Nilai'] : [])] : [])], $document->lines->map(fn ($l) => [$l->item->label(), $qty($l),
             ...($done ? [jumlah($l->system_qty), jumlah(bcsub($l->base_qty, $l->system_qty, 4)), ...($hpp ? [$l->value] : [])] : [])])],
-        Jenis::Kas => [['Akun', 'Keterangan', '#Jumlah'], $document->lines->map(fn ($l) => [$l->account->label(), $l->memo, $l->amount])->push(['Total', '', $document->total])],
+        Jenis::Kas, Jenis::Reimburse => [['Untuk', 'Keterangan', '#Jumlah'], $document->lines->map(fn ($l) => [$l->category?->name ?? $l->account->name, $l->memo, $l->amount])->push(['Total', '', $document->total])],
         Jenis::Transfer => [['Rincian', '#Jumlah'], collect([['Transfer', $document->amount], ['Biaya transfer', $document->fee], ['Total keluar', $document->amount + $document->fee]])],
         Jenis::Aset => [['Rincian', '#Jumlah'], collect([['Harga perolehan', $document->cost], ['Nilai sisa', $document->salvage], ['Akumulasi penyusutan', $document->akumulasi()], ['Nilai buku', $document->cost - $document->akumulasi()]])],
         Jenis::Penyusutan => [['Aset', '#Jumlah'], $document->lines->map(fn ($l) => [$l->asset->label(), $l->amount])->push(['Total', $document->total])],

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Account;
 use App\Models\Asset;
 use App\Models\Jenis;
+use App\Models\Reimbursement;
 use App\Models\Setting;
 use App\Models\ShipmentLine;
 use App\Support\Kuantitas;
@@ -38,7 +39,17 @@ class Pemeriksaan
             }
         }
 
-        return [...$masalah, ...$this->stok(), ...$this->dagang(), ...Rekonsiliasi::periksa(), ...$this->aset()];
+        return [...$masalah, ...$this->stok(), ...$this->dagang(), ...Rekonsiliasi::periksa(), ...$this->aset(), ...$this->reimburse()];
+    }
+
+    /** Utang reimburse harus sama dengan yang belum diganti. @return array<int, string> */
+    private function reimburse(): array
+    {
+        $akun = Account::where('system_key', 'reimburse')->first();
+        $saldo = $akun ? app(Laporan::class)->saldoAkun($akun) : 0;
+        $belum = (int) Reimbursement::unpaid()->sum('total');
+
+        return $saldo === $belum ? [] : ["{$akun?->label()} di buku besar ".rupiah($saldo).', sedangkan yang belum diganti '.rupiah($belum).'.'];
     }
 
     /** @return array<int, string> */

@@ -14,7 +14,11 @@
         $menu += $items ? [$group => $items] : [];
     }
     if ($user->can('lihat-pembukuan')) {
-        $menu['Kas dan bank'] = ['Kas masuk dan keluar' => $doc('kas'), 'Transfer antar rekening' => $doc('transfer'), 'Rekonsiliasi bank' => $page('rekonsiliasi.index', 'rekonsiliasi.*')];
+        // Pembayaran dan penerimaan satu jenis dokumen, dibedakan arahnya.
+        $way = $doc('kas')[1] ? (request()->route('id') ? \App\Models\CashEntry::whereKey(request()->route('id'))->value('direction') : (request('arah') === 'in' || old('direction') === 'in' ? 'in' : 'out')) : null;
+        $history = request()->routeIs('laporan') && request()->route('nama') === 'riwayat-bank';
+        $menu['Kas dan bank'] = ['Pembayaran' => [route('dokumen.index', ['kas', 'arah' => 'out']), $way === 'out'], 'Penerimaan' => [route('dokumen.index', ['kas', 'arah' => 'in']), $way === 'in'],
+            'Riwayat bank' => [route('laporan', 'riwayat-bank'), $history], 'Reimburse' => $doc('reimburse'), 'Transfer antar rekening' => $doc('transfer'), 'Rekonsiliasi bank' => $page('rekonsiliasi.index', 'rekonsiliasi.*')];
         $menu['Buku besar'] = ['Jurnal umum' => $doc('jurnal-umum'), 'Daftar akun' => $page('akun.index', 'akun.*'), 'Saldo awal' => $doc('saldo-awal'), 'Anggaran' => $page('anggaran.index', 'anggaran.*'), 'Tutup periode' => $page('periode', 'periode')];
         $menu['Aset'] = ['Aset tetap' => $doc('aset'), 'Penyusutan' => $doc('penyusutan'), 'Pelepasan aset' => $doc('pelepasan-aset')];
     }
@@ -27,12 +31,12 @@
         $stock += $user->can('kelola-pembukuan') ? ['Kategori barang' => $page('kategori.index', 'kategori.*'), 'Tingkat harga' => $page('harga.index', 'harga.*')] : [];
         $first = array_intersect_key($menu, array_flip(['', 'Penjualan', 'Pembelian']));
         $menu = $first + ['Persediaan' => $stock] + $menu;
-        $menu['Laporan'] = ['Laporan' => $page('laporan.index', 'laporan*')];
+        $menu['Laporan'] = ['Laporan' => [route('laporan.index'), request()->routeIs('laporan*') && ! ($history ?? false)]];
     }
-    $settings = $user->can('kelola-pembukuan') ? ['Pajak' => [route('pajak.index'), request()->routeIs('pajak.*', 'pph.*')], 'Impor dari Excel' => $page('impor.index', 'impor.*')] : [];
+    $settings = $user->can('kelola-pembukuan') ? ['Keperluan kas' => $page('keperluan.index', 'keperluan.*'), 'Pajak' => [route('pajak.index'), request()->routeIs('pajak.*', 'pph.*')], 'Impor dari Excel' => $page('impor.index', 'impor.*')] : [];
     $settings += $user->can('kelola-pengguna') ? ['Perusahaan' => $page('perusahaan', 'perusahaan'), 'Pengguna' => $page('users.index', 'users.*'), 'Log aktivitas' => $page('log', 'log')] : [];
     $menu += $settings ? ['Pengaturan' => $settings] : [];
-    $icons = ['Dashboard' => 'dashboard', 'Kas masuk dan keluar' => 'cash', 'Transfer antar rekening' => 'transfer', 'Rekonsiliasi bank' => 'match', 'Anggaran' => 'target', 'Aset tetap' => 'asset', 'Penyusutan' => 'decline', 'Pelepasan aset' => 'back', 'Jurnal umum' => 'journal', 'Daftar akun' => 'accounts', 'Saldo awal' => 'opening', 'Tutup periode' => 'lock', 'Laporan' => 'report', 'Impor dari Excel' => 'import', 'Pajak' => 'percent', 'Penawaran' => 'journal', 'Pesanan penjualan' => 'count', 'Pengiriman barang' => 'truck', 'Faktur penjualan' => 'invoice', 'Penerimaan pembayaran' => 'cash', 'Retur penjualan' => 'back', 'Pelanggan' => 'users', 'Pesanan pembelian' => 'count', 'Penerimaan barang' => 'box', 'Faktur pembelian' => 'invoice', 'Pembayaran ke pemasok' => 'cash', 'Retur pembelian' => 'back', 'Pemasok' => 'users', 'Barang' => 'box', 'Gudang' => 'warehouse', 'Kategori barang' => 'tag', 'Tingkat harga' => 'percent', 'Pindah gudang' => 'truck', 'Penyesuaian stok' => 'adjust', 'Stok opname' => 'count', 'Stok awal' => 'opening', 'Perusahaan' => 'company', 'Pengguna' => 'users', 'Log aktivitas' => 'log'];
+    $icons = ['Dashboard' => 'dashboard', 'Pembayaran' => 'cash', 'Penerimaan' => 'cash', 'Riwayat bank' => 'log', 'Reimburse' => 'back', 'Keperluan kas' => 'tag', 'Transfer antar rekening' => 'transfer', 'Rekonsiliasi bank' => 'match', 'Anggaran' => 'target', 'Aset tetap' => 'asset', 'Penyusutan' => 'decline', 'Pelepasan aset' => 'back', 'Jurnal umum' => 'journal', 'Daftar akun' => 'accounts', 'Saldo awal' => 'opening', 'Tutup periode' => 'lock', 'Laporan' => 'report', 'Impor dari Excel' => 'import', 'Pajak' => 'percent', 'Penawaran' => 'journal', 'Pesanan penjualan' => 'count', 'Pengiriman barang' => 'truck', 'Faktur penjualan' => 'invoice', 'Penerimaan pembayaran' => 'cash', 'Retur penjualan' => 'back', 'Pelanggan' => 'users', 'Pesanan pembelian' => 'count', 'Penerimaan barang' => 'box', 'Faktur pembelian' => 'invoice', 'Pembayaran ke pemasok' => 'cash', 'Retur pembelian' => 'back', 'Pemasok' => 'users', 'Barang' => 'box', 'Gudang' => 'warehouse', 'Kategori barang' => 'tag', 'Tingkat harga' => 'percent', 'Pindah gudang' => 'truck', 'Penyesuaian stok' => 'adjust', 'Stok opname' => 'count', 'Stok awal' => 'opening', 'Perusahaan' => 'company', 'Pengguna' => 'users', 'Log aktivitas' => 'log'];
 @endphp
 <!DOCTYPE html>
 <html lang="id">
@@ -88,7 +92,7 @@
                                 'Faktur penjualan' => ['invoice', ['faktur-jual'], 'kelola-pembukuan'], 'Penerimaan pembayaran' => ['cash', ['terima-pembayaran'], 'kelola-pembukuan'],
                                 'Pesanan pembelian' => ['count', ['pesanan-beli'], 'kelola-pesanan-beli'], 'Faktur pembelian' => ['invoice', ['faktur-beli'], 'kelola-pembukuan'], 'Pembayaran ke pemasok' => ['cash', ['pembayaran'], 'kelola-pembukuan'],
                                 'Pengiriman barang' => ['truck', ['pengiriman'], 'kelola-barang'], 'Penerimaan barang' => ['box', ['penerimaan-barang'], 'kelola-barang'],
-                                'Uang masuk lain' => ['cash', ['kas', 'arah' => 'in'], 'kelola-pembukuan'], 'Uang keluar lain' => ['cash', ['kas', 'arah' => 'out'], 'kelola-pembukuan'],
+                                'Pembayaran kas atau bank' => ['cash', ['kas', 'arah' => 'out'], 'kelola-pembukuan'], 'Penerimaan kas atau bank' => ['cash', ['kas', 'arah' => 'in'], 'kelola-pembukuan'], 'Reimburse' => ['back', ['reimburse'], 'kelola-pembukuan'],
                             ], fn ($c) => $user->can($c[2]));
                         @endphp
                         @foreach ($create as $label => [$icon, $to])
