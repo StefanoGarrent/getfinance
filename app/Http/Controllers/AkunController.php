@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Account;
+use App\Models\CashCategory;
 use App\Services\DataInduk;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -57,7 +58,10 @@ class AkunController extends Controller
         if ($sebab) {
             return back()->with('error', $sebab);
         }
-        $akun->delete();
+        DB::transaction(function () use ($akun) {
+            CashCategory::where('account_id', $akun->id)->get()->each->delete(); // keperluan bawaan yang belum pernah dipakai
+            $akun->delete();
+        });
 
         return redirect()->route('akun.index')->with('success', 'Akun dihapus.');
     }

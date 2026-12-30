@@ -30,6 +30,7 @@ class AkunTest extends TestCase
         $this->put("/akun/{$sistem->id}", ['code' => '4101', 'name' => 'Penjualan', 'group' => 'pendapatan'])->assertSessionHasErrors('is_active');
         $this->delete('/akun/'.$this->akun('1100'))->assertSessionHas('error');
         $this->delete('/akun/'.$this->akun('6106'))->assertSessionHas('success');
+        $this->assertDatabaseMissing('cash_categories', ['name' => 'Promosi']); // keperluannya ikut hilang
         $this->get('/akun')->assertOk()->assertSee('BCA Utama')->assertDontSee('Pemasaran');
     }
 
